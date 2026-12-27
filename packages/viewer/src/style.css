@@ -1,0 +1,66 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --ink: #1b1f27; --sub: #667085; --line: #aeb8c6; --rim: #e0e5ec; --group: #eef1f5;
+  --script: #3b6fb6; --http: #0f8a8a; --agent: #8a4fc7; --human: #c2570c; --check: #1f8a4c;
+  --ok: #1f8a4c; --failed: #cc2f2f; --running: #2167e0; --waiting: #c2570c; --skipped: #98a2b3; --stopped: #98a2b3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --card: #1c212a; --ink: #e8ebf1; --sub: #98a2b3; --line: #566071; --rim: #2d3440; --group: #181c24;
+    --script: #7aa9ea; --http: #4fc3c3; --agent: #c39af0; --human: #f0a062; --check: #58c98a;
+    --ok: #58c98a; --failed: #ff7b7b; --running: #7fb0ff; --waiting: #f0a062; --skipped: #667085; --stopped: #667085;
+  }
+}
+* { box-sizing: border-box }
+html, body { height: 100%; margin: 0 }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif }
+header { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--rim) }
+h1 { font-size: 15px; margin: 0 }
+.sub { color: var(--sub) }
+button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--rim); border-radius: 5px; background: var(--card); color: var(--ink); cursor: pointer }
+button:focus-visible { outline: 2px solid var(--running) }
+.legend { display: flex; gap: 12px; margin-left: auto; color: var(--sub); font-size: 12px }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c) }
+.legend .dash::before { height: 0; width: 16px; background: none; border-top: 2px dashed var(--human); vertical-align: 3px; border-radius: 0 }
+.t-script { --c: var(--script) } .t-http { --c: var(--http) } .t-agent { --c: var(--agent) } .t-human { --c: var(--human) } .t-check { --c: var(--check) }
+
+main { flex: 1; display: flex; min-height: 0 }
+#stage { flex: 1; min-width: 0; overflow: hidden; cursor: grab; touch-action: none }
+#stage.drag { cursor: grabbing }
+aside { width: 390px; border-left: 1px solid var(--rim); background: var(--card); overflow: auto; padding: 14px 16px 30px }
+aside h2 { font-size: 15px; margin: 0 0 2px }
+aside h3 { font-size: 12px; color: var(--sub); font-weight: 600; margin: 18px 0 5px }
+aside p { margin: 4px 0 }
+aside pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--rim); border-radius: 5px; padding: 8px; margin: 0; font: 12px/1.55 ui-monospace, Menlo, monospace; max-height: 320px; overflow: auto }
+.goal { margin: 6px 0 0 }
+.wait { border: 1px solid var(--waiting); border-radius: 6px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap }
+.ev { padding: 5px 0; border-bottom: 1px solid var(--rim); font-size: 12.5px; word-break: break-word }
+.ev time { color: var(--sub); margin-right: 6px; font-variant-numeric: tabular-nums }
+.crit { display: grid; grid-template-columns: 18px 1fr; gap: 0 4px; padding: 6px 0; border-bottom: 1px solid var(--rim); font-size: 13px }
+.crit .mark { color: var(--sub) } .crit .yes { color: var(--ok); font-weight: 700 } .crit .no { color: var(--failed); font-weight: 700 }
+.crit small { display: block; color: var(--sub); font-size: 12px; word-break: break-word; white-space: pre-wrap; max-height: 9em; overflow: auto }
+.link { border: 0; background: none; padding: 0; font-size: inherit; color: var(--running); text-align: left }
+
+svg text { font-family: inherit; fill: var(--ink) }
+.node { cursor: pointer }
+.node .box { fill: var(--card); stroke: var(--rim); stroke-width: 1.2 }
+.node.auto .box { stroke-dasharray: 4 3; stroke: var(--line) }
+.node .kind { fill: var(--c) }
+.node .meta { font-size: 11px; fill: var(--sub) }
+.node.sel .box, .group.sel > rect { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none }
+.node:focus, .group:focus { outline: none }
+.node:focus-visible .box, .group:focus-visible > rect { stroke: var(--running); stroke-width: 2.5 }
+.node.skipped { opacity: .42 }
+.group { cursor: pointer }
+.group > rect { fill: var(--group); stroke: var(--rim) }
+.group > .name { font-size: 12.5px; font-weight: 600 }
+.group > .meta { font-size: 11px; fill: var(--sub) }
+.edge { fill: none; stroke: var(--line); stroke-width: 1.5 }
+.edge.yes { stroke: var(--ok); stroke-width: 2 } .edge.no { stroke-dasharray: 3 4; opacity: .5 }
+.back { fill: none; stroke: var(--human); stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .55 }
+.lbl { font-size: 11px; fill: var(--sub); paint-order: stroke; stroke: var(--bg); stroke-width: 4px }
+.m-line { fill: var(--line) } .m-ok { fill: var(--ok) } .m-back { fill: var(--human) }
+.s-ok { fill: var(--ok) } .s-failed { fill: var(--failed) } .s-running { fill: var(--running) } .s-waiting { fill: var(--waiting) } .s-skipped, .s-stopped { fill: var(--skipped) }
+@keyframes pulse { 50% { opacity: .35 } }
+.running .dot { animation: pulse 1.4s infinite }
+@media (prefers-reduced-motion: reduce) { .running .dot { animation: none } }
+@media (max-width: 760px) { main { flex-direction: column } aside { width: auto; height: 45%; border-left: 0; border-top: 1px solid var(--rim) } .legend { display: none } }

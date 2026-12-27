@@ -1,0 +1,420 @@
+//! 一次运行的落盘：冻结的图、状态快照、只追加的事件流水、任务书、产物存档。
+
+use crate::error::{refuse, Error, Result};
+use crate::spec::{By, Graph};
+use indexmap::IndexMap;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
+
+pub const DIR: &str = ".flowmap";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    Pending,
+    Running,
+    Waiting,
+    Ok,
+    Failed,
+    Skipped,
+    Stopped,
+}
+
+impl Status {
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::Pending => "pending",
+            Status::Running => "running",
+            Status::Waiting => "waiting",
+            Status::Ok => "ok",
+            Status::Failed => "failed",
+            Status::Skipped => "skipped",
+            Status::Stopped => "stopped",
+        }
+    }
+}
+
+/// 一个问题：打回时带给返工的人。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Issue {
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// 对应哪条验收标准
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub criterion: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+}
+
+impl Issue {
+    pub fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
+        Issue { title: title.into(), detail: detail.into(), ..Self::default() }
+    }
+
+    pub fn line(&self) -> String {
+        if self.detail.is_empty() {
+            format!("- {}", self.title)
+        } else {
+            format!("- {}：{}", self.title, self.detail)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Feedback {
+    pub by: String,
+    pub issues: Vec<Issue>,
+}
+
+/// 一个节点（或逐项展开后的一项）的状态。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Slot {
+    pub status: Status,
+    pub reworks: u32,
+    pub tries: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<Feedback>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub back: Vec<Issue>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<IndexMap<String, Slot>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Task {
+    pub node: String,
+    pub item: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub open: bool,
+    pub issued: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<f64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub void: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handed: Option<String>,
+    pub rejects: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wait {
+    pub node: String,
+    pub item: Option<String>,
+    pub kind: String,
+    pub reason: String,
+    pub actions: Vec<String>,
+    pub since: String,
+    pub show: Vec<String>,
+    pub routes: Vec<String>,
+    pub target: Option<String>,
+    pub issues: Vec<Issue>,
+    pub shown: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Artifact {
+    pub path: String,
+    pub node: String,
+    pub task: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+}
+
+/// 一条标准的验收结果。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Proof {
+    pub ok: bool,
+    pub by: By,
+    pub evidence: String,
+    pub task: String,
+    pub at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub status: Status,
+    pub nodes: IndexMap<String, Slot>,
+    pub edges: IndexMap<String, Option<bool>>,
+    pub tasks: IndexMap<String, Task>,
+    pub waits: IndexMap<String, Wait>,
+    pub artifacts: IndexMap<String, Artifact>,
+    /// 节点（或 `节点[项]`）→ 标准 id → 结果
+    pub accept: IndexMap<String, IndexMap<String, Proof>>,
+    pub count: IndexMap<String, u32>,
+    pub notices: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_error: Option<String>,
+    pub seq: u64,
+    #[serde(skip)]
+    pub ev: Vec<Value>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            status: Status::Running,
+            nodes: IndexMap::new(),
+            edges: IndexMap::new(),
+            tasks: IndexMap::new(),
+            waits: IndexMap::new(),
+            artifacts: IndexMap::new(),
+            accept: IndexMap::new(),
+            count: IndexMap::new(),
+            notices: vec![],
+            engine_error: None,
+            seq: 0,
+            ev: vec![],
+        }
+    }
+}
+
+impl State {
+    pub fn slot(&mut self, key: &str, item: Option<&str>) -> &mut Slot {
+        let n = &mut self.nodes[key];
+        match item {
+            Some(i) => n.items.as_mut().and_then(|m| m.get_mut(i)).expect("逐项状态存在"),
+            None => n,
+        }
+    }
+
+    pub fn event(&mut self, name: &str, data: Value) {
+        let mut o = Map::from_iter([("at".into(), json!(now())), ("event".into(), json!(name))]);
+        if let Value::Object(d) = data {
+            o.extend(d.into_iter().filter(|(_, v)| !(v.is_null() || v == "" || v == &json!([]))));
+        }
+        self.ev.push(Value::Object(o));
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    pub graph: Graph,
+    pub sha: String,
+    pub map: String,
+    pub workspace: PathBuf,
+    pub inputs: Value,
+    pub created: String,
+    #[serde(default)]
+    pub agent_cmd: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+pub fn now() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string()
+}
+
+pub fn epoch() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn sha(b: &[u8]) -> String {
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+static ODD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w.\-]+").unwrap());
+
+pub fn slug(s: &str) -> String {
+    ODD.replace_all(s, "-").trim_matches('-').to_string()
+}
+
+/// 任务的目录名。逐项展开的键里可能有任何字符，换掉过字符的补一段哈希，免得两项撞到一起。
+pub fn task_slug(tid: &str) -> String {
+    let s = slug(tid);
+    match tid.split_once('[').and_then(|(_, r)| r.rsplit_once(']')) {
+        Some((item, _)) if slug(item) != item => format!("{s}-{}", &sha(tid.as_bytes())[..6]),
+        _ => s,
+    }
+}
+
+/// 原子写：断电或被杀时，要么是旧内容，要么是新内容。
+pub fn write(path: &Path, text: &str) -> Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".tmp-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn dump(v: &impl Serialize) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_default()
+}
+
+pub fn lock(path: &Path, wait: bool) -> Result<Option<File>> {
+    let f = OpenOptions::new().create(true).append(true).open(path)?;
+    let op = libc::LOCK_EX | if wait { 0 } else { libc::LOCK_NB };
+    loop {
+        // SAFETY: fd 在 f 存活期间有效
+        if unsafe { libc::flock(f.as_raw_fd(), op) } == 0 {
+            return Ok(Some(f));
+        }
+        let e = std::io::Error::last_os_error();
+        match e.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EWOULDBLOCK) if !wait => return Ok(None),
+            _ => return Err(e.into()),
+        }
+    }
+}
+
+pub struct Run {
+    pub dir: PathBuf,
+    pub meta: Meta,
+}
+
+impl Run {
+    pub fn open(d: &Path) -> Result<Run> {
+        let dir = d.canonicalize().map_err(|_| Error::Refused(format!("没有这次运行：{}", d.display())))?;
+        let text = fs::read_to_string(dir.join("run.json"))
+            .map_err(|_| Error::Refused(format!("{} 不是一次运行（没有 run.json）", dir.display())))?;
+        Ok(Run { meta: serde_json::from_str(&text)?, dir })
+    }
+
+    pub fn create(d: &Path, meta: &Meta, st: &State) -> Result<Run> {
+        fs::create_dir_all(d.parent().unwrap_or(d))?;
+        fs::create_dir(d)?;
+        write(&d.join("state.json"), &dump(st))?;
+        write(&d.join("run.json"), &dump(meta))?;
+        Run::open(d)
+    }
+
+    pub fn g(&self) -> &Graph {
+        &self.meta.graph
+    }
+
+    pub fn work(&self) -> &Path {
+        &self.meta.workspace
+    }
+
+    pub fn id(&self) -> String {
+        self.dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    pub fn path(&self) -> String {
+        self.dir.display().to_string()
+    }
+
+    pub fn state(&self) -> Result<State> {
+        Ok(serde_json::from_str(&fs::read_to_string(self.dir.join("state.json"))?)?)
+    }
+
+    /// 独占修改状态。`f` 返回错误则一个字都不写。
+    pub fn tx<T>(&self, f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+        let _lk = lock(&self.dir.join("state.lock"), true)?;
+        let mut st = self.state()?;
+        let r = f(&mut st)?;
+        let ev = std::mem::take(&mut st.ev);
+        if !ev.is_empty() {
+            st.seq += ev.len() as u64;
+            let mut file = OpenOptions::new().create(true).append(true).open(self.dir.join("events.jsonl"))?;
+            file.write_all(ev.iter().map(|e| format!("{e}\n")).collect::<String>().as_bytes())?;
+        }
+        write(&self.dir.join("state.json"), &dump(&st))?;
+        Ok(r)
+    }
+
+    pub fn events(&self) -> Vec<Value> {
+        let text = fs::read_to_string(self.dir.join("events.jsonl")).unwrap_or_default();
+        text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    }
+
+    pub fn task_dir(&self, tid: &str) -> PathBuf {
+        self.dir.join("tasks").join(task_slug(tid))
+    }
+}
+
+/// 运行放在哪：`$FLOWMAP_HOME`，否则当前目录往上第一个已有的 `.flowmap`，再否则 `./.flowmap`。
+pub fn home(cwd: Option<&Path>) -> PathBuf {
+    if let Some(h) = std::env::var_os("FLOWMAP_HOME").filter(|h| !h.is_empty()) {
+        return PathBuf::from(h);
+    }
+    let cwd = cwd.map(Path::to_path_buf).or(std::env::current_dir().ok()).unwrap_or_default();
+    cwd.ancestors().map(|p| p.join(DIR)).find(|p| p.is_dir()).unwrap_or(cwd.join(DIR))
+}
+
+pub fn find(r: &str) -> Result<Run> {
+    let p = Path::new(r);
+    if p.join("run.json").is_file() {
+        Run::open(p)
+    } else {
+        Run::open(&home(None).join("runs").join(r))
+    }
+}
+
+pub fn all_runs(cwd: Option<&Path>) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(home(cwd).join("runs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("run.json").is_file())
+        .collect();
+    v.sort_by_key(|p| fs::metadata(p.join("run.json")).and_then(|m| m.modified()).ok());
+    v
+}
+
+/// 不写运行名时：唯一在跑的那条；没有在跑的就取最近开始的一条。
+pub fn latest() -> Result<Run> {
+    let runs: Vec<Run> = all_runs(None).iter().filter_map(|d| Run::open(d).ok()).collect();
+    let live: Vec<&Run> = runs.iter().filter(|r| r.state().is_ok_and(|s| s.status == Status::Running)).collect();
+    let one = match live[..] {
+        [one] => Some(one),
+        [] => runs.last(),
+        _ => {
+            let names: Vec<String> = live.iter().map(|r| r.id()).collect();
+            return refuse(format!("有多条在跑，请写明是哪一次：{}", names.join("、")));
+        }
+    };
+    match one {
+        Some(r) => Run::open(&r.dir),
+        None => refuse("这里还没有运行"),
+    }
+}
