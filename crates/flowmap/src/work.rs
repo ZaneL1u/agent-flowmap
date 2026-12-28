@@ -16,7 +16,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-const SKIP: &[&str] = &[".git", "node_modules", ".venv", "__pycache__", ".flowmap", "dist", "target", ".next", ".turbo"];
+const SKIP: &[&str] = &[
+    ".git",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    ".flowmap",
+    "dist",
+    "target",
+    ".next",
+    ".turbo",
+];
 
 pub fn tail(s: &str, n: usize) -> String {
     let s = s.trim();
@@ -30,8 +40,11 @@ pub fn tail(s: &str, n: usize) -> String {
 
 /// 进程的启动时间，用来防止 pid 被复用后误杀别人。
 pub fn pid_mark(pid: i32) -> String {
-    let o = Command::new("ps").args(["-o", "lstart=", "-p", &pid.to_string()]).output();
-    o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    let o = Command::new("ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .output();
+    o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
 }
 
 /// 停掉整个进程组。
@@ -69,13 +82,22 @@ pub fn exec(
     fs::create_dir_all(log.parent().unwrap_or(cwd))?;
     let out = fs::File::create(log)?;
     let mut c = Command::new(&argv[0]);
-    c.args(&argv[1..]).current_dir(cwd).envs(env).stderr(out.try_clone()?).stdout(out);
-    c.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    c.args(&argv[1..])
+        .current_dir(cwd)
+        .envs(env)
+        .stderr(out.try_clone()?)
+        .stdout(out);
+    c.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     let mut p = detach(&mut c).spawn()?;
     if let (Some(text), Some(mut pipe)) = (stdin, p.stdin.take()) {
         let text = text.to_string();
         std::thread::spawn(move || pipe.write_all(text.as_bytes()));
     }
+    #[expect(clippy::cast_possible_wrap, reason = "系统的 pid 本来就是 i32")]
     let pid = p.id() as i32;
     if let Err(e) = started(pid) {
         kill(pid);
@@ -106,8 +128,15 @@ pub struct Snap {
 }
 
 fn git(work: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new("git").arg("-C").arg(work).args(args).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(work)
+        .args(args)
+        .output()
+        .ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 fn stamp(p: &Path) -> String {
@@ -115,7 +144,10 @@ fn stamp(p: &Path) -> String {
         Ok(m) => format!(
             "{}:{}",
             m.len(),
-            m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
+            m.modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos())
         ),
         Err(_) => "gone".into(),
     }
@@ -125,15 +157,24 @@ pub fn snapshot(work: &Path) -> Snap {
     let real = work.canonicalize().unwrap_or(work.into());
     if let Some(r) = git(work, &["rev-parse", "--show-toplevel", "HEAD"]) {
         let mut l = r.lines();
-        if l.next().is_some_and(|t| Path::new(t).canonicalize().is_ok_and(|t| t == real)) {
-            let ls = git(work, &["status", "--porcelain", "-z", "-uall", "--no-renames"]).unwrap_or_default();
+        if l.next()
+            .is_some_and(|t| Path::new(t).canonicalize().is_ok_and(|t| t == real))
+        {
+            let ls = git(
+                work,
+                &["status", "--porcelain", "-z", "-uall", "--no-renames"],
+            )
+            .unwrap_or_default();
             let files = ls
                 .split('\0')
                 .filter_map(|x| x.get(3..))
                 .filter(|f| !f.starts_with(".flowmap/"))
                 .map(|f| (f.to_string(), stamp(&work.join(f))))
                 .collect();
-            return Snap { head: l.next().map(String::from), files };
+            return Snap {
+                head: l.next().map(String::from),
+                files,
+            };
         }
     }
     let (mut files, mut dirs) = (IndexMap::new(), vec![real.clone()]);
@@ -157,8 +198,13 @@ pub fn snapshot(work: &Path) -> Snap {
 
 pub fn changed(work: &Path, old: &Snap) -> BTreeSet<String> {
     let new = snapshot(work);
-    let mut out: BTreeSet<String> =
-        old.files.keys().chain(new.files.keys()).filter(|f| old.files.get(*f) != new.files.get(*f)).cloned().collect();
+    let mut out: BTreeSet<String> = old
+        .files
+        .keys()
+        .chain(new.files.keys())
+        .filter(|f| old.files.get(*f) != new.files.get(*f))
+        .cloned()
+        .collect();
     if let (Some(a), Some(b)) = (&old.head, &new.head) {
         if a != b {
             // 提交会让文件从"未提交"里消失，按提交里的真实改动算
@@ -172,13 +218,18 @@ pub fn changed(work: &Path, old: &Snap) -> BTreeSet<String> {
 pub fn hit(f: &str, globs: &[String]) -> bool {
     globs.iter().any(|g| {
         f == g
-            || g.strip_suffix("**").is_some_and(|p| p.ends_with('/') && f.starts_with(p))
+            || g.strip_suffix("**")
+                .is_some_and(|p| p.ends_with('/') && f.starts_with(p))
             || glob::Pattern::new(g).is_ok_and(|p| p.matches(f))
     })
 }
 
 /// 每个声明的产物 → (声明, 相对路径, 实际文件)；路径可以带通配符。
-pub fn paths<'a>(run: &Run, node: &'a Node, ctx: &Value) -> Result<Vec<(&'a Output, String, Vec<PathBuf>)>> {
+pub fn paths<'a>(
+    run: &Run,
+    node: &'a Node,
+    ctx: &Value,
+) -> Result<Vec<(&'a Output, String, Vec<PathBuf>)>> {
     node.outputs
         .iter()
         .map(|o| {
@@ -187,11 +238,14 @@ pub fn paths<'a>(run: &Run, node: &'a Node, ctx: &Value) -> Result<Vec<(&'a Outp
             let v = if p.exists() {
                 vec![p]
             } else if rel.contains(['*', '?', '[']) {
-                let mut v: Vec<PathBuf> = glob::glob(&format!("{}/{rel}", glob::Pattern::escape(&run.work().to_string_lossy())))
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .collect();
+                let mut v: Vec<PathBuf> = glob::glob(&format!(
+                    "{}/{rel}",
+                    glob::Pattern::escape(&run.work().to_string_lossy())
+                ))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect();
                 v.sort();
                 v
             } else {
@@ -202,7 +256,12 @@ pub fn paths<'a>(run: &Run, node: &'a Node, ctx: &Value) -> Result<Vec<(&'a Outp
         .collect()
 }
 
-pub fn check_outputs(run: &Run, node: &Node, ctx: &Value, since: Option<f64>) -> Result<Vec<String>> {
+pub fn check_outputs(
+    run: &Run,
+    node: &Node,
+    ctx: &Value,
+    since: Option<f64>,
+) -> Result<Vec<String>> {
     let mut bad = vec![];
     for (o, rel, files) in paths(run, node, ctx)? {
         if files.is_empty() && o.must() {
@@ -210,7 +269,10 @@ pub fn check_outputs(run: &Run, node: &Node, ctx: &Value, since: Option<f64>) ->
         }
         for p in files {
             let m = fs::metadata(&p)?;
-            let age = m.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let age = m
+                .modified()?
+                .duration_since(UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_secs_f64());
             if m.is_file() && m.len() == 0 && o.must() {
                 bad.push(format!("产物是空文件：{rel}"));
             } else if since.is_some_and(|s| age < s - 1.0) && !o.allow_old {
@@ -218,7 +280,12 @@ pub fn check_outputs(run: &Run, node: &Node, ctx: &Value, since: Option<f64>) ->
             } else if let Some(s) = &o.schema {
                 match serde_json::from_str::<Value>(&fs::read_to_string(&p).unwrap_or_default()) {
                     Err(e) => bad.push(format!("{rel} 不是合法 JSON：{e}")),
-                    Ok(doc) => bad.extend(schema::errors(&doc, s, "").into_iter().take(12).map(|x| format!("{rel}：{x}"))),
+                    Ok(doc) => bad.extend(
+                        schema::errors(&doc, s, "")
+                            .into_iter()
+                            .take(12)
+                            .map(|x| format!("{rel}：{x}")),
+                    ),
                 }
             }
         }
@@ -227,26 +294,55 @@ pub fn check_outputs(run: &Run, node: &Node, ctx: &Value, since: Option<f64>) ->
 }
 
 /// 存档并登记产物。下游只认登记表，打回后作废的产物会从表里拿掉。
-pub fn keep(run: &Run, st: &mut State, tid: &str, node: &Node, key: &str, ctx: &Value) -> Result<()> {
+pub fn keep(
+    run: &Run,
+    st: &mut State,
+    tid: &str,
+    node: &Node,
+    key: &str,
+    ctx: &Value,
+) -> Result<()> {
     let item = st.tasks[tid].item.clone();
     for (o, rel, files) in paths(run, node, ctx)? {
         let many = files.len() > 1;
         for p in files {
-            let mut name =
-                if many { format!("{}:{}", o.name, p.file_name().unwrap_or_default().to_string_lossy()) } else { o.name.clone() };
+            let mut name = if many {
+                format!(
+                    "{}:{}",
+                    o.name,
+                    p.file_name().unwrap_or_default().to_string_lossy()
+                )
+            } else {
+                o.name.clone()
+            };
             if let Some(i) = &item {
                 name = format!("{name}[{i}]");
             }
-            let path = p.strip_prefix(run.work()).map(|r| r.to_string_lossy().into_owned()).unwrap_or(rel.clone());
-            let mut a = Artifact { path, node: key.into(), task: tid.into(), ..Artifact::default() };
+            let path = p
+                .strip_prefix(run.work())
+                .map(|r| r.to_string_lossy().into_owned())
+                .unwrap_or(rel.clone());
+            let mut a = Artifact {
+                path,
+                node: key.into(),
+                task: tid.into(),
+                ..Artifact::default()
+            };
             let m = fs::metadata(&p)?;
             if m.is_file() && m.len() < 20_000_000 {
-                let dst = run.dir.join("artifacts").join(crate::store::task_slug(tid)).join(&a.path);
+                let dst = run
+                    .dir
+                    .join("artifacts")
+                    .join(crate::store::task_slug(tid))
+                    .join(&a.path);
                 fs::create_dir_all(dst.parent().unwrap_or(&run.dir))?;
                 fs::copy(&p, &dst)?;
                 a.sha = Some(crate::store::sha(&fs::read(&p)?));
                 a.bytes = Some(m.len());
-                a.kept = dst.strip_prefix(&run.dir).ok().map(|r| r.to_string_lossy().into_owned());
+                a.kept = dst
+                    .strip_prefix(&run.dir)
+                    .ok()
+                    .map(|r| r.to_string_lossy().into_owned());
             }
             st.artifacts.insert(name, a);
         }

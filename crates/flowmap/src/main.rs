@@ -1,20 +1,30 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flowmap::engine::{self, Decision, Start, Submit};
-use flowmap::error::{refuse, Error, Result};
-use flowmap::store::{all_runs, dump, find, latest, Issue, Run};
-use flowmap::{brief, driver, hooks, render, spec};
-use serde_json::{json, Map, Value};
+use flowmap::error::{Error, Result, refuse};
+use flowmap::install::{self, Agent, Scope};
+use flowmap::store::{Issue, Run, Status, all_runs, dump, find, latest};
+use flowmap::{brief, driver, hooks, progress, render, spec};
+use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// 给 Agent 一张流程图：引擎决定走到哪，Agent 一次只做一步，每一步都有验收标准。
 #[derive(Parser)]
-#[command(name = "flowmap", version)]
+#[command(
+    name = "flowmap",
+    version,
+    after_help = "Agent：运行 flowmap guide，几十行说清原理、流程和每种输出该怎么办。"
+)]
 struct Cli {
+    /// 不写时打印给 Agent 看的说明
     #[command(subcommand)]
-    c: Cmd,
+    c: Option<Cmd>,
 }
+
+/// 命令的默认等待时间。各家 Agent 的命令最短 60 秒超时，要赶在它前面返回；
+/// 没等到也不要紧，引擎在后台接着跑，再运行一次 next 就行。
+const WAIT: f64 = 50.0;
 
 #[derive(Args)]
 struct StartArgs {
@@ -25,7 +35,7 @@ struct StartArgs {
     /// JSON 输入文件，- 表示标准输入
     #[arg(long, value_name = "FILE|-")]
     inputs: Option<String>,
-    /// 工作目录（缺省在运行目录里新建）
+    /// 工作目录。在现有项目里做事就写它的路径，比如 -w . ；不写时在运行目录里新建一个空的
     #[arg(short, long)]
     workspace: Option<String>,
     #[arg(long)]
@@ -33,10 +43,13 @@ struct StartArgs {
     /// 无人值守：用这条命令做 agent 节点，任务书从标准输入给它
     #[arg(long)]
     agent_cmd: Option<String>,
-    #[arg(long, default_value_t = 540.0)]
+    #[arg(long, default_value_t = WAIT)]
     wait: f64,
     #[arg(long)]
     no_wait: bool,
+    /// 就算同样的运行还没结束，也另开一次
+    #[arg(long)]
+    new: bool,
     #[arg(long)]
     json: bool,
 }
@@ -45,6 +58,8 @@ struct StartArgs {
 enum Format {
     Html,
     Mermaid,
+    /// 终端里直接看的文字图
+    Text,
 }
 
 #[derive(Subcommand)]
@@ -62,9 +77,10 @@ enum Cmd {
     #[command(visible_alias = "run")]
     Start(StartArgs),
     /// 现在该做什么（可反复运行，不会推进流程）
+    #[command(alias = "continue")]
     Next {
         run: Option<String>,
-        #[arg(long, default_value_t = 540.0)]
+        #[arg(long, default_value_t = WAIT)]
         wait: f64,
         #[arg(long)]
         json: bool,
@@ -104,9 +120,14 @@ enum Cmd {
     /// 看进度；不带参数列出全部运行
     Status {
         run: Option<String>,
+        /// 每一步都列出来，连同结论和验收
+        #[arg(long)]
+        full: bool,
         #[arg(long)]
         json: bool,
     },
+    /// 在终端里一直看着进度，走完自动退出
+    Watch { run: Option<String> },
     /// 验收单：每条标准谁验的、凭什么
     Report { run: String },
     /// 从某个节点重跑它和下游
@@ -124,14 +145,45 @@ enum Cmd {
         #[arg(short, long, value_enum, default_value = "html")]
         format: Format,
     },
+    /// JSON 和 YAML 互转，按输出文件的后缀决定写成哪种
+    Convert { map: PathBuf, output: PathBuf },
     /// 本机网页，实时看一次运行
     View {
         run: String,
         #[arg(long, default_value_t = 8790)]
         port: u16,
     },
-    /// 打印 Claude Code hook 配置
-    Hooks,
+    /// 给 Agent 的完整说明：原理、循环、每种输出该怎么办
+    Guide,
+    /// 把技能说明和 hook 装进 Agent（可以重复运行）
+    Install {
+        /// 装给谁，可以写多个；不写时装给这台机器上有的
+        #[arg(value_enum)]
+        agents: Vec<Agent>,
+        /// 装到全局，所有项目都生效；不写时只装进当前工作区
+        #[arg(short, long)]
+        global: bool,
+        /// 只装技能说明
+        #[arg(long)]
+        no_hooks: bool,
+        /// 在 Claude Code 状态栏显示进度（已经有状态栏时不会替换）
+        #[arg(long)]
+        statusline: bool,
+        /// 另一处已经装了 hook 也照装
+        #[arg(long)]
+        force: bool,
+    },
+    /// 去掉装进去的技能说明和 hook
+    Uninstall {
+        #[arg(value_enum)]
+        agents: Vec<Agent>,
+        #[arg(short, long)]
+        global: bool,
+    },
+    /// 检查技能说明和 hook 装成什么样了
+    Doctor,
+    #[command(hide = true)]
+    Statusline,
     #[command(hide = true)]
     Hook { kind: String },
     #[command(name = "_drive", hide = true)]
@@ -157,22 +209,65 @@ fn inputs(a: &StartArgs) -> Result<Map<String, Value>> {
     };
     for kv in &a.input {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
-        d.insert(k.into(), serde_json::from_str(v).unwrap_or_else(|_| json!(v)));
+        d.insert(
+            k.into(),
+            serde_json::from_str(v).unwrap_or_else(|_| json!(v)),
+        );
     }
     Ok(d)
 }
 
 fn show(run: &Run, wait: f64, as_json: bool) -> Result<u8> {
-    let (status, text) = brief::next(run, wait)?;
+    let t = brief::next(run, wait)?;
     if as_json {
         let mut o = render::slim(run)?;
-        o.insert("status".into(), json!(status));
-        o.insert("text".into(), json!(text));
+        o.insert("status".into(), json!(t.status));
+        o.insert("progress".into(), json!(t.strip));
+        o.insert("tasks".into(), json!(t.tasks));
+        o.insert("next".into(), json!({"say": t.then.0, "run": t.then.1}));
+        o.insert("text".into(), json!(t.text()));
         println!("{}", dump(&o));
     } else {
-        println!("{text}");
+        println!("{}", t.text());
     }
-    Ok((status == "failed") as u8)
+    Ok(u8::from(t.status == "failed"))
+}
+
+const GUIDE: &str = include_str!("text/guide.md");
+
+fn scope(global: bool) -> Result<Scope> {
+    if global {
+        Ok(Scope::Global)
+    } else {
+        Scope::project()
+    }
+}
+
+fn style() -> progress::Style {
+    progress::Style {
+        color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+        full: false,
+    }
+}
+
+/// 原地重画。不是终端时（比如被 Agent 调用）只打印一次，不会一直占着。
+fn watch(run: &Run) -> Result<()> {
+    let tty = std::io::stdout().is_terminal();
+    let mut tall = 0;
+    loop {
+        let st = run.state()?;
+        let text = progress::map(run, &st, style());
+        if tall > 0 {
+            print!("\x1b[{tall}A\x1b[J");
+        }
+        println!("{text}");
+        std::io::stdout().flush()?;
+        if !tty || st.status != Status::Running {
+            return Ok(());
+        }
+        tall = text.lines().count();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }
 
 fn ask(q: &str) -> Result<String> {
@@ -193,14 +288,31 @@ fn go(c: Cmd) -> Result<u8> {
         Cmd::Check { map, strict } => {
             let g = spec::load(&map)?;
             let n = g.nodes.values().map(|n| n.accept.len()).sum::<usize>();
-            println!("✓ {}：{} 个节点、{} 条边、{n} 条验收标准", engine::graph_name(&g), g.real().count(), g.edges.len());
-            g.unbound().iter().for_each(|(k, v)| println!("! {k} 依赖 {v}，运行前要接上"));
+            println!(
+                "✓ {}：{} 个节点、{} 条边、{n} 条验收标准",
+                engine::graph_name(&g),
+                g.real().count(),
+                g.edges.len()
+            );
+            for (k, v) in &g.unbound() {
+                println!("! {k} 依赖 {v}，运行前要接上");
+            }
             let w = spec::lint(&g);
-            w.iter().for_each(|x| println!("? {x}"));
-            Ok((strict && !w.is_empty()) as u8)
+            for x in &w {
+                println!("? {x}");
+            }
+            Ok(u8::from(strict && !w.is_empty()))
         }
         Cmd::Schema { map } => {
-            println!("{}", dump(&spec::load(&map)?.top.inputs.unwrap_or(json!({"type": "object"}))));
+            println!(
+                "{}",
+                dump(
+                    &spec::load(&map)?
+                        .top
+                        .inputs
+                        .unwrap_or(json!({"type": "object"}))
+                )
+            );
             Ok(0)
         }
         Cmd::Start(a) => {
@@ -209,49 +321,136 @@ fn go(c: Cmd) -> Result<u8> {
                 workspace: a.workspace.as_deref(),
                 name: a.name.as_deref(),
                 agent_cmd: a.agent_cmd.clone(),
+                anew: a.new,
             };
-            let run = engine::start(&a.map, s)?;
+            let (run, again) = engine::start(&a.map, s)?;
+            if again && !a.no_wait && !a.json {
+                println!("同一条流程、同样的输入已经在跑，接着那一次（要另开一次加 --new）。\n");
+            }
             if a.no_wait {
                 println!("{}", run.path());
                 return Ok(0);
             }
+            if !a.json {
+                let own = if a.workspace.is_none() {
+                    "（没有写 -w，所以新建了一个空的。想在现有项目里做：stop 这次，再用 -w 指定目录重新开始）"
+                } else {
+                    ""
+                };
+                println!("工作目录：{}{own}\n", run.work().display());
+            }
             show(&run, a.wait, a.json)
         }
         Cmd::Next { run, wait, json } => show(&run.map_or_else(latest, |r| find(&r))?, wait, json),
-        Cmd::Submit { run, task, summary, outcome, route, accept, issues, target } => {
+        Cmd::Submit {
+            run,
+            task,
+            summary,
+            outcome,
+            route,
+            accept,
+            issues,
+            target,
+        } => {
             if accept.as_deref() == Some("-") && issues.as_deref() == Some("-") {
                 return refuse("REJECTED：--accept 和 --issues 只能有一个从标准输入读");
             }
             let issues: Vec<Issue> = match issues.as_deref().map(slurp).transpose()? {
                 None => vec![],
-                Some(v) => serde_json::from_value(v)
-                    .map_err(|e| Error::Refused(format!("REJECTED：--issues 要是 [{{\"title\": …, \"detail\": …}}]：{e}")))?,
+                Some(v) => serde_json::from_value(v).map_err(|e| {
+                    Error::Refused(format!(
+                        "REJECTED：--issues 要是 [{{\"title\": …, \"detail\": …}}]：{e}"
+                    ))
+                })?,
             };
             let accept = accept.as_deref().map(slurp).transpose()?;
-            say(engine::submit(&find(&run)?, &task, Submit { outcome, summary, routes: route, accept, issues, target }))
+            say(engine::submit(
+                &find(&run)?,
+                &task,
+                Submit {
+                    outcome,
+                    summary,
+                    routes: route,
+                    accept,
+                    issues,
+                    target,
+                },
+            ))
         }
-        Cmd::Decide { run, code, action, text, route, target } => {
+        Cmd::Decide {
+            run,
+            code,
+            action,
+            text,
+            route,
+            target,
+        } => {
             if !std::io::stdin().is_terminal() {
-                return refuse("这个决定只能由用户做：请用户在终端里运行，或在聊天里回复「批准 <代码>」");
+                return refuse(
+                    "这个决定只能由用户做：请用户在终端里运行，或在聊天里回复「批准 <代码>」",
+                );
             }
             let run = find(&run)?;
-            println!("{}", brief::asks(&run, &run.state()?));
+            println!("{}", brief::asks(&run, &run.state()?, true));
             let code = code.map_or_else(|| ask("代码："), Ok)?;
             let word = action.map_or_else(|| ask("决定（批准/打回/继续/答复/重试/终止）："), Ok)?;
-            let Some(action) = hooks::verb(&word) else { return refuse(format!("不认识的决定 {word}")) };
+            let Some(action) = hooks::verb(&word) else {
+                return refuse(format!("不认识的决定 {word}"));
+            };
             let text = text.map_or_else(|| ask("说明（可空）："), Ok)?;
-            say(engine::decide(&run, &code, Decision { action, text: &text, via: "terminal", route, target }))
+            let done = engine::decide(
+                &run,
+                &code,
+                &Decision {
+                    action,
+                    text: &text,
+                    via: "terminal",
+                    route,
+                    target,
+                },
+            )?;
+            driver::spawn(&run)?;
+            println!("{done}。回到 Agent 的会话里说一声「继续」");
+            Ok(0)
         }
         Cmd::Status { run: None, .. } => {
             for d in all_runs(None) {
                 let r = Run::open(&d)?;
-                println!("{:8} {}  {}", r.state()?.status.word(), r.id(), engine::graph_name(r.g()));
+                println!(
+                    "{:8} {}  {}",
+                    r.state()?.status.word(),
+                    r.id(),
+                    engine::graph_name(r.g())
+                );
             }
             Ok(0)
         }
-        Cmd::Status { run: Some(r), json } => {
+        Cmd::Status {
+            run: Some(r),
+            full,
+            json,
+        } => {
             let run = find(&r)?;
-            println!("{}", if json { dump(&run.state()?) } else { render::terminal(&run)? });
+            println!(
+                "{}",
+                if json {
+                    dump(&run.state()?)
+                } else if full {
+                    render::terminal(&run)?
+                } else {
+                    progress::map(&run, &run.state()?, style())
+                }
+            );
+            Ok(0)
+        }
+        Cmd::Watch { run } => watch(&run.map_or_else(latest, |r| find(&r))?).map(|()| 0),
+        Cmd::Convert { map, output } => {
+            let v = spec::parse(&map)?;
+            if output.exists() {
+                return refuse(format!("{} 已经存在，换个名字", output.display()));
+            }
+            std::fs::write(&output, spec::write_as(&v, spec::is_yaml(&output))?)?;
+            println!("{}", output.display());
             Ok(0)
         }
         Cmd::Report { run } => {
@@ -261,17 +460,49 @@ fn go(c: Cmd) -> Result<u8> {
         Cmd::Retry { run, node } => say(engine::retry(&find(&run)?, &node)),
         Cmd::Stop { run } => say(engine::stop(&find(&run)?)),
         Cmd::Resume { run } => say(engine::resume(&find(&run)?)),
-        Cmd::Render { target, output, format } => {
+        Cmd::Render {
+            target,
+            output,
+            format,
+        } => {
             let src = Path::new(&target);
-            let run = if src.is_file() { None } else { Some(find(&target)?) };
-            let g = if run.is_none() { spec::load(src)? } else { Default::default() };
+            let run = if src.is_file() {
+                None
+            } else {
+                Some(find(&target)?)
+            };
+            let g = if run.is_none() {
+                spec::load(src)?
+            } else {
+                spec::Graph::default()
+            };
             let (id, ext, text) = match (format, &run) {
                 (Format::Mermaid, r) => {
                     let g = r.as_ref().map_or(&g, |r| r.g());
                     (g.top.id.clone(), "mmd", render::mermaid(g))
                 }
-                (Format::Html, Some(r)) => (r.id(), "html", render::html(&render::from_run(r)?, false)),
-                (Format::Html, None) => (g.top.id.clone(), "html", render::html(&render::from_map(&g), false)),
+                (Format::Text, r) => {
+                    let t = match r {
+                        Some(r) => progress::map(
+                            r,
+                            &r.state()?,
+                            progress::Style {
+                                full: true,
+                                color: false,
+                            },
+                        ),
+                        None => progress::plan(&g),
+                    };
+                    (g.top.id.clone(), "txt", t)
+                }
+                (Format::Html, Some(r)) => {
+                    (r.id(), "html", render::html(&render::from_run(r)?, false))
+                }
+                (Format::Html, None) => (
+                    g.top.id.clone(),
+                    "html",
+                    render::html(&render::from_map(&g), false),
+                ),
             };
             if output.as_deref() == Some("-") {
                 println!("{text}");
@@ -283,8 +514,47 @@ fn go(c: Cmd) -> Result<u8> {
             Ok(0)
         }
         Cmd::View { run, port } => render::serve(&find(&run)?, port).map(|()| 0),
-        Cmd::Hooks => {
-            println!("{}", dump(&hooks::settings()));
+        Cmd::Guide => {
+            print!("{GUIDE}");
+            Ok(0)
+        }
+        Cmd::Install {
+            agents,
+            global,
+            no_hooks,
+            statusline,
+            force,
+        } => {
+            let o = install::Options {
+                hooks: !no_hooks,
+                statusline,
+                force,
+            };
+            let agents = if agents.is_empty() {
+                install::present()
+            } else {
+                agents
+            };
+            say(install::install(&agents, &scope(global)?, &o))
+        }
+        Cmd::Uninstall { agents, global } => {
+            let agents = if agents.is_empty() {
+                install::ALL.to_vec()
+            } else {
+                agents
+            };
+            say(install::uninstall(&agents, &scope(global)?))
+        }
+        Cmd::Doctor => {
+            let (text, bad) = install::doctor()?;
+            println!("{text}");
+            Ok(u8::from(bad))
+        }
+        Cmd::Statusline => {
+            // 状态栏里不能冒出报错
+            if let Ok(s) = hooks::statusline() {
+                println!("{s}");
+            }
             Ok(0)
         }
         Cmd::Hook { kind } => {
@@ -301,7 +571,13 @@ fn sched_pipe(map: &Path) -> Result<()> {
     use flowmap::sched as s;
     let g = spec::load(map)?;
     let mut st = s::init(&g);
-    let list = |v: &Value| v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>();
+    let list = |v: &Value| {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect::<Vec<_>>()
+    };
     println!(
         "{}",
         json!({"nodes": g.nodes.iter().map(|(k, n)| (k.clone(), json!(n.reject_to))).collect::<Map<_, _>>(), "edges": g.edges})
@@ -317,7 +593,9 @@ fn sched_pipe(map: &Path) -> Result<()> {
             }
             Some("ok") => {
                 let docs = q["docs"].clone();
-                match s::route(&g, k, &list(&q["routes"]), &|n| docs.get(n).map(|d| d.to_string())) {
+                match s::route(&g, k, &list(&q["routes"]), &|n| {
+                    docs.get(n).map(std::string::ToString::to_string)
+                }) {
                     Ok(d) => s::succeed(&g, &mut st, k, d),
                     Err(e) => out["error"] = json!(e.to_string()),
                 }
@@ -338,7 +616,11 @@ fn sched_pipe(map: &Path) -> Result<()> {
             _ => return refuse("不认识的指令"),
         }
         out["ready"] = json!(s::ready(&g, &st));
-        out["nodes"] = st.nodes.iter().map(|(k, n)| (k.clone(), json!(n.status))).collect();
+        out["nodes"] = st
+            .nodes
+            .iter()
+            .map(|(k, n)| (k.clone(), json!(n.status)))
+            .collect();
         out["edges"] = json!(st.edges);
         out["verdict"] = json!(s::verdict(&g, &st));
         println!("{out}");
@@ -347,7 +629,7 @@ fn sched_pipe(map: &Path) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    match go(Cli::parse().c) {
+    match go(Cli::parse().c.unwrap_or(Cmd::Guide)) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
             eprintln!("{e}");

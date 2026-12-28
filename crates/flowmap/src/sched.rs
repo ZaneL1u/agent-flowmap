@@ -1,7 +1,7 @@
 //! 调度规则：纯函数，不碰文件、时间、进程。
 //! 谁能跑、走哪条边、打回后哪些节点重来，全部在这里算，任何模型都不参与。
 
-use crate::error::{refuse, Error, Result};
+use crate::error::{Error, Result, refuse};
 use crate::schema::same;
 use crate::spec::Graph;
 use crate::store::{Slot, State, Status};
@@ -11,7 +11,11 @@ use std::collections::HashSet;
 
 pub fn init(g: &Graph) -> State {
     State {
-        nodes: g.nodes.keys().map(|k| (k.clone(), Slot::default())).collect(),
+        nodes: g
+            .nodes
+            .keys()
+            .map(|k| (k.clone(), Slot::default()))
+            .collect(),
         edges: g.edges.iter().map(|e| (e.id.clone(), None)).collect(),
         ..State::default()
     }
@@ -38,8 +42,11 @@ pub fn join(g: &Graph, st: &State, k: &str) -> Option<bool> {
 
 pub fn skip_dead(g: &Graph, st: &mut State) {
     loop {
-        let dead: Vec<&String> =
-            g.nodes.keys().filter(|k| st.nodes[*k].status == Status::Pending && join(g, st, k) == Some(false)).collect();
+        let dead: Vec<&String> = g
+            .nodes
+            .keys()
+            .filter(|k| st.nodes[*k].status == Status::Pending && join(g, st, k) == Some(false))
+            .collect();
         if dead.is_empty() {
             return;
         }
@@ -51,7 +58,11 @@ pub fn skip_dead(g: &Graph, st: &mut State) {
 }
 
 pub fn ready(g: &Graph, st: &State) -> Vec<String> {
-    g.nodes.keys().filter(|k| st.nodes[*k].status == Status::Pending && join(g, st, k) == Some(true)).cloned().collect()
+    g.nodes
+        .keys()
+        .filter(|k| st.nodes[*k].status == Status::Pending && join(g, st, k) == Some(true))
+        .cloned()
+        .collect()
 }
 
 pub fn pointer<'a>(doc: &'a Value, ptr: &str) -> Option<&'a Value> {
@@ -63,7 +74,11 @@ pub fn pointer<'a>(doc: &'a Value, ptr: &str) -> Option<&'a Value> {
 }
 
 pub fn labels(g: &Graph, k: &str) -> Vec<String> {
-    let mut v: Vec<String> = g.out(k).filter_map(|e| e.when.as_ref()?.route.clone()).flatten().collect();
+    let mut v: Vec<String> = g
+        .out(k)
+        .filter_map(|e| e.when.as_ref()?.route.clone())
+        .flatten()
+        .collect();
     v.sort();
     v.dedup();
     v
@@ -87,8 +102,8 @@ pub fn route(
         }
         let name = w.artifact.as_deref().unwrap_or("");
         let Some(raw) = read(name) else { continue };
-        let doc: Value =
-            serde_json::from_str(&raw).map_err(|_| Error::Refused(format!("产物 {name} 不是合法 JSON，没法按它选分支")))?;
+        let doc: Value = serde_json::from_str(&raw)
+            .map_err(|_| Error::Refused(format!("产物 {name} 不是合法 JSON，没法按它选分支")))?;
         if pointer(&doc, w.pointer.as_deref().unwrap_or("")).is_some_and(|v| same(v, &w.equals)) {
             hit.insert(&e.id);
         }
@@ -96,12 +111,19 @@ pub fn route(
     let d: IndexMap<String, Option<bool>> = g
         .out(k)
         .map(|e| {
-            let on = if e.when.is_some() { hit.contains(e.id.as_str()) } else { !e.default || hit.is_empty() };
+            let on = if e.when.is_some() {
+                hit.contains(e.id.as_str())
+            } else {
+                !e.default || hit.is_empty()
+            };
             (e.id.clone(), Some(on))
         })
         .collect();
     if !d.is_empty() && !d.values().any(|x| *x == Some(true)) {
-        return refuse(format!("{k} 没有匹配的分支：可用标签 {:?}，给出的是 {routes:?}", labels(g, k)));
+        return refuse(format!(
+            "{k} 没有匹配的分支：可用标签 {:?}，给出的是 {routes:?}",
+            labels(g, k)
+        ));
     }
     Ok(d)
 }
@@ -143,7 +165,10 @@ pub fn reset(g: &Graph, st: &mut State, keys: &HashSet<String>) {
         let back: Vec<&String> = g
             .nodes
             .keys()
-            .filter(|k| st.nodes[*k].status == Status::Skipped && g.into(k).any(|e| st.edges[&e.id].is_none()))
+            .filter(|k| {
+                st.nodes[*k].status == Status::Skipped
+                    && g.into(k).any(|e| st.edges[&e.id].is_none())
+            })
             .collect();
         if back.is_empty() {
             return;
@@ -163,7 +188,11 @@ pub fn verdict(g: &Graph, st: &State) -> Status {
         Status::Waiting
     } else if has(Status::Failed) || has(Status::Pending) {
         Status::Failed
-    } else if g.nodes.keys().any(|k| g.out(k).next().is_none() && st.nodes[k].status == Status::Ok) {
+    } else if g
+        .nodes
+        .keys()
+        .any(|k| g.out(k).next().is_none() && st.nodes[k].status == Status::Ok)
+    {
         Status::Ok
     } else {
         Status::Failed

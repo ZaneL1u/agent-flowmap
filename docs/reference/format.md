@@ -1,12 +1,32 @@
 # 流程格式 `flowmap/v1`
 
-类型定义是 [`packages/kit/src/index.ts`](../packages/kit/src/index.ts)，以引擎的 `flowmap check` 为准：它会一次列出全部问题。写错的字段名会报错，不会被悄悄忽略。
+流程写成 YAML（推荐）或 JSON，两种写法字段完全一样，按文件后缀认。类型定义是 [`packages/kit/src/index.ts`](https://github.com/ZaneL1u/agent-flowmap/blob/main/packages/kit/src/index.ts)，以引擎的 `flowmap check` 为准：它会一次列出全部问题。写错的字段名会报错，并列出这里可以写哪些。
+
+完整例子：[`bugfix.yaml`](https://github.com/ZaneL1u/agent-flowmap/blob/main/examples/bugfix.yaml)（写代码，<a href="../demo/bugfix.html" target="_blank" rel="noreferrer">看图</a>），[`research.map.ts`](https://github.com/ZaneL1u/agent-flowmap/blob/main/examples/research.map.ts)（不写代码，<a href="../demo/research.html" target="_blank" rel="noreferrer">看图</a>）。
+
+## 用哪种写
+
+| | 适合 | 原因 |
+|---|---|---|
+| **YAML** | 人写、Agent 写 | 任务说明多半有好几行，YAML 直接换行写，不用转义；能写注释；同一条流程短不少 |
+| **JSON** | 程序生成、程序之间传 | 每种语言都能读写，没有缩进问题 |
+| **TypeScript** | 流程很大，或者有很多重复 | [有补全和类型检查](#用-typescript-写)，产出 JSON |
+
+没有支持 TOML：它适合平铺的配置，流程是“环节里有步骤、步骤里有标准”的多层列表，写成 TOML 每一层都要重复一长串前缀。
+
+YAML 里的字符串有几处容易写错，拿不准就加引号：以 `*`、`&`、`!`、`{`、`[` 开头的，以及中间有 `: ` 或 ` #` 的。重复的键会报错，不会悄悄用后一个。
+
+两种之间可以互转：
+
+```bash
+flowmap convert 流程.json 流程.yaml
+```
 
 ## 顶层
 
 | 字段 | 说明 |
 |---|---|
-| `format` `id` `name` `description` | `format` 固定为 `flowmap/v1` |
+| `format` `id` `name` `description` | `format` 固定为 `flowmap/v1`。`id` 不写时用文件名 |
 | `goal` | 这件事要达到什么。会出现在每个 Agent 的任务书里 |
 | `accept` | 整条流程的验收标准，在最后一步之后验 |
 | `inputs` | 输入的 JSON Schema，启动时校验 |
@@ -67,14 +87,31 @@
 
 `"a -> b"`，或者 `{from, to, when, default, label}`：
 
-```json
-{ "from": "scan", "to": "ui", "when": { "artifact": "scan", "pointer": "/kind", "equals": "ui" } }
-{ "from": "triage", "to": "fix", "when": { "route": ["bug"] } }
-{ "from": "scan", "to": "other", "default": true }
+```yaml
+edges:
+  - {from: scan, to: ui, when: {artifact: scan, pointer: /kind, equals: ui}}
+  - {from: triage, to: fix, when: {route: [bug]}}
+  - {from: scan, to: other, default: true}
 ```
 
-不写 `edges` 时按 `nodes` 的顺序一步接一步；想让它们同时开始，明写 `"edges": []`。
+不写 `edges` 时按 `nodes` 的顺序一步接一步；想让它们同时开始，明写 `edges: []`。
 
 ## 模板
 
 `prompt`、`ask`、`request`、`path`、`goal`、`accept` 的文字里可以用 `{{inputs.x}}`、`{{item.x}}`、`{{artifacts.名字}}`（上游产物的内容；是 JSON 时可以往里取：`{{artifacts.plan.title}}`）。脚本里请用环境变量，避免引号和注入问题。
+
+## 输入和产物的 schema
+
+支持 JSON Schema 的一个子集：`type`、`required`、`properties`、`items`、`enum`、`const`、`minItems`、`maxItems`、`minLength`、`maxLength`、`pattern`、`minimum`、`maximum`、`additionalProperties`，以及只作说明的 `title`、`description`、`default`、`examples`。用了别的关键字，`check` 会报错。
+
+输入的 `default` 会在启动时填上。
+
+## 用 TypeScript 写
+
+有补全和类型检查，产出的还是普通 JSON：
+
+```bash
+bun packages/kit/src/cli.ts build examples/research.map.ts
+```
+
+<<< ../../examples/research.map.ts

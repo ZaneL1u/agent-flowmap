@@ -1,9 +1,14 @@
 [package]
 name = "agent-flowmap"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.85"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 description = "Give AI agents a flowchart to follow: the engine decides the next step, AI agents do one step at a time, every step has acceptance criteria."
+
+[lints]
+workspace = true
 
 [lib]
 name = "flowmap"
@@ -13,16 +18,17 @@ name = "flowmap"
 path = "src/main.rs"
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 glob = "0.3"
 indexmap = { version = "2", features = ["serde"] }
+jiff = "1"
 libc = "0.2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 ureq = "2"
+yaml_serde = "0.10.7"
 
 [dev-dependencies]
 tempfile = "3"

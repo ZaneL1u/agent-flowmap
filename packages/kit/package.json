@@ -1,12 +1,32 @@
 {
   "name": "@agent-flowmap/kit",
+  "type": "module",
   "version": "0.1.0",
   "description": "Write flowmap maps in TypeScript, write steps in TypeScript, import SOPs from other tools.",
-  "type": "module",
-  "exports": { ".": "./dist/index.js", "./step": "./dist/step.js" },
-  "types": "./dist/index.d.ts",
-  "bin": { "flowmap-kit": "./dist/cli.js" },
-  "files": ["dist"],
-  "engines": { "node": ">=22.18" },
-  "scripts": { "build": "tsc -p tsconfig.json" }
+  "license": "MIT",
+  "homepage": "https://zanel1u.github.io/agent-flowmap/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZaneL1u/agent-flowmap.git",
+    "directory": "packages/kit"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./step": "./dist/step.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "flowmap-kit": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "bun run build"
+  }
 }

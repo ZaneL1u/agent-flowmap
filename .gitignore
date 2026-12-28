@@ -3,3 +3,4 @@ node_modules/
 dist/
 .flowmap/
 .DS_Store
+docs/.vitepress/cache/

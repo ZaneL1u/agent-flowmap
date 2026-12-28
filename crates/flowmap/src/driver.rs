@@ -1,29 +1,41 @@
 //! 后台推进进程。只在有确定性工作可做时活着；同一次运行同时只有一个。
 
 use crate::brief::write_brief;
-use crate::engine::*;
-use crate::error::{refuse, Error, Result};
+use crate::engine::{
+    Done, apply, begin, bin, ctx_of, fail_node, hold, input_var, interrupt, item_value, result,
+    run_checks, secret, top_up,
+};
+use crate::error::{Error, Result, refuse};
 use crate::sched;
 use crate::spec::{By, Node};
-use crate::store::*;
+use crate::store::{Issue, Run, Status, Task, Wait, dump, lock, task_slug, write};
 use crate::tpl::{deep, render, text};
 use crate::work::{self, detach, exec, kill, pid_mark, tail};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Mutex;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 const PARALLEL: usize = 8;
 
 pub fn spawn(run: &Run) -> Result<()> {
-    let log = OpenOptions::new().create(true).append(true).open(run.dir.join("driver.log"))?;
-    let mut c = Command::new(bin());
-    c.arg("_drive").arg(&run.dir).current_dir(&run.dir).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(run.dir.join("driver.log"))?;
+    // 不用 FLOWMAP_BIN：那是打印给 Agent 看的写法，这里不一定找得到
+    let mut c = Command::new(std::env::current_exe()?);
+    c.arg("_drive")
+        .arg(&run.dir)
+        .current_dir(&run.dir)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
     detach(&mut c).spawn()?;
     Ok(())
 }
@@ -39,10 +51,18 @@ pub struct Driver<'a> {
 
 /// 引擎自己崩了要让人看见；否则 next 只会一直说"还在跑"。
 pub fn drive(run: &Run) -> Result<()> {
-    let d = Driver { run, procs: Mutex::default() };
-    let r = catch_unwind(AssertUnwindSafe(|| d.run_loop())).unwrap_or_else(|p| refuse(panic_text(&*p)));
+    let d = Driver {
+        run,
+        procs: Mutex::default(),
+    };
+    let r =
+        catch_unwind(AssertUnwindSafe(|| d.run_loop())).unwrap_or_else(|p| refuse(panic_text(&*p)));
     if let Err(e) = &r {
-        d.procs.lock().unwrap_or_else(|x| x.into_inner()).values().for_each(|p| kill(*p));
+        d.procs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .for_each(|p| kill(*p));
         run.tx(|st| {
             (st.status, st.engine_error) = (Status::Failed, Some(e.to_string()));
             st.event("engine.error", json!({"error": e.to_string()}));
@@ -53,7 +73,9 @@ pub fn drive(run: &Run) -> Result<()> {
 }
 
 fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    let s = p.downcast_ref::<String>().cloned().or(p.downcast_ref::<&str>().map(|s| s.to_string()));
+    let s = p.downcast_ref::<String>().cloned().or(p
+        .downcast_ref::<&str>()
+        .map(std::string::ToString::to_string));
     format!("内部错误：{}", s.unwrap_or_default())
 }
 
@@ -81,7 +103,8 @@ impl Driver<'_> {
                     let tx = tx.clone();
                     live += 1;
                     s.spawn(move || {
-                        let r = catch_unwind(AssertUnwindSafe(|| self.work(&tid))).unwrap_or_else(|p| refuse(panic_text(&*p)));
+                        let r = catch_unwind(AssertUnwindSafe(|| self.work(&tid)))
+                            .unwrap_or_else(|p| refuse(panic_text(&*p)));
                         let _ = tx.send(r);
                     });
                 }
@@ -104,16 +127,35 @@ impl Driver<'_> {
     fn recover(&self) -> Result<()> {
         let own = self.run.meta.agent_cmd.is_some();
         self.run.tx(|st| {
-            let left: Vec<String> =
-                st.tasks.iter().filter(|(_, t)| t.open && (t.kind != "agent" || own)).map(|(k, _)| k.clone()).collect();
+            let left: Vec<String> = st
+                .tasks
+                .iter()
+                .filter(|(_, t)| t.open && (t.kind != "agent" || own))
+                .map(|(k, _)| k.clone())
+                .collect();
             for tid in left {
-                let (key, item, ran) = (st.tasks[&tid].node.clone(), st.tasks[&tid].item.clone(), st.tasks[&tid].pid.is_some());
+                let (key, item, ran) = (
+                    st.tasks[&tid].node.clone(),
+                    st.tasks[&tid].item.clone(),
+                    st.tasks[&tid].pid.is_some(),
+                );
                 interrupt(self.run, st, &tid);
                 st.event("task.interrupted", json!({"task": tid}));
                 let node = &self.run.g().nodes[&key];
                 if (ran || node.kind == "http") && once(node) {
-                    let why = format!("{} 执行到一半被中断，不确定有没有生效；它不能重复执行，请人确认", node.name);
-                    hold(self.run, st, &key, item.as_deref(), "attention", why, Wait::default());
+                    let why = format!(
+                        "{} 执行到一半被中断，不确定有没有生效；它不能重复执行，请人确认",
+                        node.name
+                    );
+                    hold(
+                        self.run,
+                        st,
+                        &key,
+                        item.as_deref(),
+                        "attention",
+                        why,
+                        Wait::default(),
+                    );
                 }
             }
             Ok(())
@@ -181,8 +223,14 @@ impl Driver<'_> {
     fn reap(&self) -> Result<()> {
         let st = self.run.state()?;
         let dead: Vec<i32> = {
-            let p = self.procs.lock().unwrap_or_else(|x| x.into_inner());
-            p.iter().filter(|(t, _)| st.tasks.get(*t).is_some_and(|t| t.void)).map(|(_, p)| *p).collect()
+            let p = self
+                .procs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            p.iter()
+                .filter(|(t, _)| st.tasks.get(*t).is_some_and(|t| t.void))
+                .map(|(_, p)| *p)
+                .collect()
         };
         dead.into_iter().for_each(kill);
         Ok(())
@@ -210,7 +258,11 @@ impl Driver<'_> {
                 r.proofs = proofs;
                 if !failed.is_empty() {
                     r.outcome = "fail".into();
-                    r.summary = failed.iter().map(|i| format!("{} {}", i.title, i.detail)).collect::<Vec<_>>().join("；");
+                    r.summary = failed
+                        .iter()
+                        .map(|i| format!("{} {}", i.title, i.detail))
+                        .collect::<Vec<_>>()
+                        .join("；");
                     r.issues = failed;
                 }
             }
@@ -223,15 +275,29 @@ impl Driver<'_> {
         }
     }
 
-    fn env(&self, node: &Node, tid: &str, t: &Task, ctx: &Value) -> Result<HashMap<String, String>> {
+    fn env(
+        &self,
+        node: &Node,
+        tid: &str,
+        t: &Task,
+        ctx: &Value,
+    ) -> Result<HashMap<String, String>> {
         let run = self.run;
         let base = run.dir.join("results").join(task_slug(tid));
-        let file = |ext: &str| base.with_file_name(format!("{}.{ext}", base.file_name().unwrap_or_default().to_string_lossy()));
+        let file = |ext: &str| {
+            base.with_file_name(format!(
+                "{}.{ext}",
+                base.file_name().unwrap_or_default().to_string_lossy()
+            ))
+        };
         let (res, inp, idx) = (file("json"), file("inputs.json"), file("artifacts.json"));
         write(&inp, &dump(&ctx["inputs"]))?;
         let st = run.state()?;
-        let arts: serde_json::Map<String, Value> =
-            st.artifacts.iter().filter_map(|(n, a)| Some((n.clone(), json!(run.dir.join(a.kept.as_ref()?))))).collect();
+        let arts: serde_json::Map<String, Value> = st
+            .artifacts
+            .iter()
+            .filter_map(|(n, a)| Some((n.clone(), json!(run.dir.join(a.kept.as_ref()?)))))
+            .collect();
         write(&idx, &dump(&arts))?;
         let mut e = HashMap::new();
         for (k, v) in &node.env {
@@ -248,9 +314,18 @@ impl Driver<'_> {
             ("FLOWMAP".into(), bin()),
         ]);
         e.extend(run.g().top.result_env.iter().map(|k| (k.clone(), s(&res))));
-        e.extend(ctx["inputs"].as_object().into_iter().flatten().map(|(k, v)| (input_var(k), text(v))));
+        e.extend(
+            ctx["inputs"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (input_var(k), text(v))),
+        );
         if let Some(i) = &t.item {
-            e.extend([("FLOWMAP_ITEM_KEY".into(), i.clone()), ("FLOWMAP_ITEM".into(), ctx["item"].to_string())]);
+            e.extend([
+                ("FLOWMAP_ITEM_KEY".into(), i.clone()),
+                ("FLOWMAP_ITEM".into(), ctx["item"].to_string()),
+            ]);
         }
         Ok(e)
     }
@@ -263,33 +338,65 @@ impl Driver<'_> {
         timeout: f64,
         stdin: Option<&str>,
     ) -> Result<(Option<i32>, String)> {
-        let log = self.run.dir.join("logs").join(format!("{}.log", task_slug(tid)));
+        let log = self
+            .run
+            .dir
+            .join("logs")
+            .join(format!("{}.log", task_slug(tid)));
         let r = exec(argv, self.run.work(), env, stdin, timeout, &log, |pid| {
-            self.procs.lock().unwrap_or_else(|x| x.into_inner()).insert(tid.into(), pid);
+            self.procs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(tid.into(), pid);
             self.run.tx(|st| {
                 let t = &mut st.tasks[tid];
                 (t.pid, t.mark) = (Some(pid), Some(pid_mark(pid)));
                 Ok(())
             })
         });
-        self.procs.lock().unwrap_or_else(|x| x.into_inner()).remove(tid);
+        self.procs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(tid);
         let (rc, mut out) = r?;
-        let hide: Vec<String> = self.run.g().secrets().iter().filter_map(|s| secret(s)).filter(|v| v.len() >= 6).collect();
+        let hide: Vec<String> = self
+            .run
+            .g()
+            .secrets()
+            .iter()
+            .filter_map(|s| secret(s))
+            .filter(|v| v.len() >= 6)
+            .collect();
         if !hide.is_empty() {
-            hide.iter().for_each(|h| out = out.replace(h, "***"));
+            for h in &hide {
+                out = out.replace(h, "***");
+            }
             write(&log, &out)?;
         }
         Ok((rc, out))
     }
 
     fn script(&self, tid: &str, t: &Task, node: &Node, ctx: &Value) -> Result<Done> {
-        let miss: Vec<&str> = node.secrets.iter().filter(|s| secret(s).is_none()).map(String::as_str).collect();
+        let miss: Vec<&str> = node
+            .secrets
+            .iter()
+            .filter(|s| secret(s).is_none())
+            .map(String::as_str)
+            .collect();
         if !miss.is_empty() {
             return refuse(format!("缺少环境变量 {}", miss.join("、")));
         }
-        let own = |a: &[&str], s: String| a.iter().map(|x| x.to_string()).chain([s]).collect::<Vec<_>>();
+        let own = |a: &[&str], s: String| {
+            a.iter()
+                .map(std::string::ToString::to_string)
+                .chain([s])
+                .collect::<Vec<_>>()
+        };
         let argv = match &node.run {
-            Some(Value::Array(a)) if !a.is_empty() => a.iter().map(|x| render(&text(x), ctx)).collect::<Result<Vec<_>>>()?,
+            Some(Value::Array(a)) if !a.is_empty() => a
+                .iter()
+                .map(|x| render(&text(x), ctx))
+                .collect::<Result<Vec<_>>>()?,
             Some(Value::String(s)) => match node.shell.as_deref() {
                 Some("python") => own(&["python3", "-c"], s.clone()),
                 Some("node") => own(&["node", "--input-type=module", "-e"], s.clone()),
@@ -301,7 +408,13 @@ impl Driver<'_> {
         let limit = node.timeout.unwrap_or(600.0);
         let (rc, log) = self.exec(tid, &argv, &env, limit, None)?;
         let Some(rc) = rc else {
-            return Ok(Done::new("fail", format!("超过 {limit} 秒没跑完，已停掉。末尾输出：{}", tail(&log, 600))));
+            return Ok(Done::new(
+                "fail",
+                format!(
+                    "超过 {limit} 秒没跑完，已停掉。末尾输出：{}",
+                    tail(&log, 600)
+                ),
+            ));
         };
         let mut r = Done::new("pass", tail(&log, 200));
         let mut said = false;
@@ -313,7 +426,10 @@ impl Driver<'_> {
             if let Some(x) = s("outcome") {
                 said = matches!(x.as_str(), "rework" | "human" | "fail");
                 if !said && x != "pass" {
-                    return Ok(Done::new("fail", format!("结果文件里的 outcome 不认识：{x}")));
+                    return Ok(Done::new(
+                        "fail",
+                        format!("结果文件里的 outcome 不认识：{x}"),
+                    ));
                 }
                 r.outcome = x;
             }
@@ -324,15 +440,24 @@ impl Driver<'_> {
                 Some(Value::Null) | None => vec![],
                 Some(v) => vec![text(v)],
             };
-            for i in o.get("issues").and_then(Value::as_array).into_iter().flatten() {
+            for i in o
+                .get("issues")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 r.issues.push(match i {
-                    Value::Object(_) => serde_json::from_value(i.clone()).unwrap_or_else(|_| Issue::new(i.to_string(), "")),
+                    Value::Object(_) => serde_json::from_value(i.clone())
+                        .unwrap_or_else(|_| Issue::new(i.to_string(), "")),
                     v => Issue::new(text(v), ""),
                 });
             }
         }
         if rc != 0 && !said {
-            return Ok(Done::new("fail", format!("退出码 {rc}。{}", tail(&log, 1500))));
+            return Ok(Done::new(
+                "fail",
+                format!("退出码 {rc}。{}", tail(&log, 1500)),
+            ));
         }
         Ok(r)
     }
@@ -341,24 +466,42 @@ impl Driver<'_> {
     fn check(&self, tid: &str, t: &Task, node: &Node, ctx: &Value) -> Result<Done> {
         let (proofs, issues) = run_checks(self.run, tid, node, ctx, self.env(node, tid, t, ctx)?)?;
         let n = node.by(By::Check).count();
-        let mut r = Done::new(if issues.is_empty() { "pass" } else { "rework" }, format!("{}/{n} 条达到", n - issues.len()));
+        let mut r = Done::new(
+            if issues.is_empty() { "pass" } else { "rework" },
+            format!("{}/{n} 条达到", n - issues.len()),
+        );
         (r.proofs, r.issues) = (proofs, issues);
         Ok(r)
     }
 
     fn http(&self, node: &Node, ctx: &Value) -> Result<Done> {
         let mut ctx = ctx.clone();
-        ctx["secret"] = self.run.g().secrets().iter().map(|s| (s.clone(), json!(secret(s).unwrap_or_default()))).collect();
+        ctx["secret"] = self
+            .run
+            .g()
+            .secrets()
+            .iter()
+            .map(|s| (s.clone(), json!(secret(s).unwrap_or_default())))
+            .collect();
         let q = deep(node.request.as_ref().unwrap_or(&Value::Null), &ctx)?;
         let url = text(&q["url"]);
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return refuse("request.url 只能是 http 或 https");
         }
         let body = q.get("body").filter(|b| !b.is_null()).map(text);
-        let method = q["method"].as_str().map_or(if body.is_some() { "POST" } else { "GET" }.into(), str::to_uppercase);
-        let mut r = ureq::request(&method, &url).timeout(Duration::from_secs_f64(node.timeout.unwrap_or(60.0)));
+        let method = q["method"].as_str().map_or(
+            if body.is_some() { "POST" } else { "GET" }.into(),
+            str::to_uppercase,
+        );
+        let mut r = ureq::request(&method, &url)
+            .timeout(Duration::from_secs_f64(node.timeout.unwrap_or(60.0)));
         let mut typed = false;
-        for (k, v) in q.get("headers").and_then(Value::as_object).into_iter().flatten() {
+        for (k, v) in q
+            .get("headers")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             typed |= k.eq_ignore_ascii_case("content-type");
             r = r.set(k, &text(v));
         }
@@ -376,16 +519,26 @@ impl Driver<'_> {
         let code = resp.status();
         let mut raw = vec![];
         resp.into_reader().take(50_000_000).read_to_end(&mut raw)?;
-        let good = if node.expect.is_empty() { (200..300).contains(&code) } else { node.expect.contains(&code) };
+        let good = if node.expect.is_empty() {
+            (200..300).contains(&code)
+        } else {
+            node.expect.contains(&code)
+        };
         if !good {
-            return Ok(Done::new("fail", format!("HTTP {code}：{}", tail(&String::from_utf8_lossy(&raw), 400))));
+            return Ok(Done::new(
+                "fail",
+                format!("HTTP {code}：{}", tail(&String::from_utf8_lossy(&raw), 400)),
+            ));
         }
         if let Some(o) = node.outputs.first() {
             let f = self.run.work().join(render(&o.path, &ctx)?);
             fs::create_dir_all(f.parent().unwrap_or(self.run.work()))?;
             fs::write(f, &raw)?;
         }
-        Ok(Done::new("pass", format!("HTTP {code}，{} 字节", raw.len())))
+        Ok(Done::new(
+            "pass",
+            format!("HTTP {code}，{} 字节", raw.len()),
+        ))
     }
 
     /// 无人值守时用命令行 Agent 做这个节点；它自己交卷，没交就算失败。
@@ -396,13 +549,26 @@ impl Driver<'_> {
             ("FLOWMAP_RUN".into(), self.run.path()),
             ("FLOWMAP".into(), bin()),
         ]);
-        let argv = ["bash".into(), "-c".into(), self.run.meta.agent_cmd.clone().unwrap_or_default()];
-        let (rc, log) = self.exec(tid, &argv, &env, node.timeout.unwrap_or(3600.0), Some(&text))?;
+        let argv = [
+            "bash".into(),
+            "-c".into(),
+            self.run.meta.agent_cmd.clone().unwrap_or_default(),
+        ];
+        let (rc, log) = self.exec(
+            tid,
+            &argv,
+            &env,
+            node.timeout.unwrap_or(3600.0),
+            Some(&text),
+        )?;
         if !self.run.state()?.tasks[tid].open {
             return Ok(None);
         }
         let how = rc.map_or("超时".into(), |c| format!("退出码 {c}"));
-        Ok(Some(Done::new("fail", format!("Agent 结束了但没有交卷（{how}）。{}", tail(&log, 400)))))
+        Ok(Some(Done::new(
+            "fail",
+            format!("Agent 结束了但没有交卷（{how}）。{}", tail(&log, 400)),
+        )))
     }
 }
 
@@ -413,6 +579,13 @@ fn once(n: &Node) -> bool {
         .as_ref()
         .and_then(|r| r.get("method"))
         .and_then(Value::as_str)
-        .unwrap_or(if n.request.as_ref().is_some_and(|r| r.get("body").is_some()) { "POST" } else { "GET" });
-    n.once.unwrap_or(n.kind == "http" && !get.eq_ignore_ascii_case("GET"))
+        .unwrap_or(
+            if n.request.as_ref().is_some_and(|r| r.get("body").is_some()) {
+                "POST"
+            } else {
+                "GET"
+            },
+        );
+    n.once
+        .unwrap_or(n.kind == "http" && !get.eq_ignore_ascii_case("GET"))
 }

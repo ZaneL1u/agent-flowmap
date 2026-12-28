@@ -1,133 +1,194 @@
+<div align="center">
+
+<img src="docs/public/logo.svg" width="72" alt="">
+
 # Agent Flowmap
 
 **给 Agent 一张流程图，让它一步一步照着做完，每一步都说清楚怎样才算做完。**
 
-*Give your AI agent a flowchart, and it follows it step by step, with acceptance criteria at every step.*
+Give your AI agent a flowchart. It follows it step by step, with acceptance criteria at every step.
 
-你有一套流程：查资料、写方案、评审、开发、测试、发通知。写成一段长提示词交给 Agent，步骤一多就会漏、会跳、会自己说做完了。Agent Flowmap 把流程写成一个 JSON（命令叫 `flowmap`）：
+[文档](https://zanel1u.github.io/agent-flowmap/) · [快速上手](https://zanel1u.github.io/agent-flowmap/guide/quickstart) · [实现原理](https://zanel1u.github.io/agent-flowmap/implementation/overview) · [流程格式](https://zanel1u.github.io/agent-flowmap/reference/format)
 
-- **引擎**（一个命令行程序）决定走到哪，自己跑脚本和请求，核对结果。
-- **Agent**（Claude Code 等）一次只领一步，拿到的是这一步的任务书：做什么、做到什么程度算完。
-- **你**在需要拍板的地方拍板，随时能打开网页看走到了哪。
+[![许可证 MIT](https://img.shields.io/badge/license-MIT-1f8a4c)](LICENSE)
+![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-8a4fc7)
+![状态 0.1](https://img.shields.io/badge/status-0.1-c2570c)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/run-dark.webp">
+  <img src="docs/public/img/run-light.webp" width="860" alt="一次真实运行的页面：修复环节的检查和独立评审都已通过，正停在人工验收">
+</picture>
+
+</div>
+
+## 为什么
+
+把一套流程写成一段长提示词交给 Agent，步骤一多就会漏、会跳、会自己说做完了。原因是流程由模型保管，它可以忘，也可以自己决定跳过。
+
+Agent Flowmap 把流程写成一个 YAML 文件，交给一个普通程序保管：
+
+- **引擎**（命令行程序 `flowmap`）决定走到哪，自己跑脚本和请求，核对每一步的结果。
+- **Agent**（Claude Code、Codex、Cursor 等）一次只领一步，拿到的是这一步的任务书：做什么、做到什么程度算完。
+- **你**在需要拍板的地方拍板，随时能看走到了哪。
+
+```mermaid
+flowchart LR
+  next["flowmap next"] --> engine["引擎连续跑脚本和请求<br/>直到需要模型或人"]
+  engine -->|现在做| agent["新的子 Agent<br/>读任务书，做，交卷"]
+  engine -->|需要用户决定| you["你"]
+  engine -->|走完了| done["验收单"]
+  agent -->|不合格，当场告诉它差什么| agent
+  agent -->|合格| next
+  you --> next
 ```
-flowmap next ──► 引擎：连续跑脚本 / 请求，直到需要模型或人
-                 │
-   ┌─────────────┼──────────────────┐
-   ▼             ▼                  ▼
- 现在做         需要用户决定        完成 / 失败
-   │
- 新的子 Agent 读任务书 → 做 → 逐条给出验收证据 → 交卷
-                                    │ 不合格：当场告诉它差什么
-                                    ▼ 合格
-                               flowmap next …
-```
 
-> 状态：0.1，能用，还没有发布。macOS / Linux。命令行输出目前只有中文。
+## 特点
 
-## 用起来
+- **每条标准都写明谁来验。** 引擎跑命令、执行者举证、另起一个 Agent 独立评审，或者你。没达到就带着证据回到该改的那一步。
+- **进度在磁盘上。** 会话压缩、关掉重开、进程被杀，再运行一次 `flowmap next` 就能接着走。
+- **换个弱一点的模型，走法不变。** 每次输出的第一行是状态，最后一行是下一条命令，不靠模型记住流程。我们拿 Haiku 和 Codex 的小模型[实际跑过](docs/reference/verification.md#真实-agent-走完整流程)。
+- **进度看得见。** 走过的、手里的、后面的，终端、对话、状态栏、网页里都是同一张图。
+- **确定的事不经过模型。** 脚本、HTTP 请求、检查命令由引擎直接执行。
+- **Agent 不能替你批准。** 决定只能来自你的终端，或者由宿主 hook 直接转交的你的原话。
+- **条件分支、汇合、并行、逐项展开、打回限次**都有，写在图里，开跑前一次检查完。
+- **一个可执行文件**，约 5 MB，不用部署服务，运行时不依赖 Node 或 Python。
+
+## 快速上手
+
+需要 [Rust](https://rustup.rs/) 1.85 以上。
 
 ```bash
+git clone https://github.com/ZaneL1u/agent-flowmap.git
+cd agent-flowmap
 cargo install --path crates/flowmap
 ```
 
-```bash
-flowmap check examples/bugfix.json
-```
+到你的项目里，把它装进你的 Agent（技能说明和 hook，可以重复运行，不动你原有的配置）：
 
 ```bash
-flowmap start examples/bugfix.json -w <工作目录> -i issue=… -i test='make test'
+flowmap install
 ```
 
-| 命令 | 做什么 |
-|---|---|
-| `check` / `schema` | 检查流程，一次报出全部问题；看它要什么输入 |
-| `start` / `next` | 开始；现在该做什么（随便运行多少次，不会推进流程） |
-| `submit` / `decide` | Agent 交卷；人做决定 |
-| `status` / `view` / `render` | 终端看进度；浏览器实时看；导出网页或 mermaid |
-| `report` | 验收单：每条标准谁验的、凭什么 |
-| `stop` / `resume` / `retry` | 停、续、从某一步重来 |
+用 Codex 的话，还要信任这个项目，再在 `/hooks` 里信任刚装的几条。然后对 Agent 说“按 `bugfix.yaml` 这个流程修一下……”，流程文件可以先用仓库里的 [`examples/bugfix.yaml`](examples/bugfix.yaml)。
 
-在 Claude Code 里用：把 `skill/agent-flowmap/` 放进技能目录，它只教 Agent 反复运行 `flowmap next` 并照做，不含任何具体流程。`flowmap hooks` 会打印一段可选的 hook 配置：流程没走完时拦住收工，人的决定由宿主直接记录，Agent 不能替你批准。
+想一直看着走到哪了，另开一个终端：
 
-不在会话里、想无人值守时：`flowmap start <图> --agent-cmd '<任意 Agent 命令行>'`。
-
-## 验收标准
-
-这是 Agent Flowmap 和一般流程引擎最不一样的地方。步骤、环节、整条流程都能写 `accept`，每条标准都要说清楚**谁来验**：
-
-```json
-{
-  "id": "repair", "type": "stage", "name": "修复环节",
-  "goal": "缺陷修好，行为和描述一致",
-  "accept": [
-    { "id": "tests", "text": "全部测试通过", "run": "make test" },
-    { "id": "edge", "text": "刚好等于边界的输入也按描述的结果算" },
-    { "id": "ok", "text": "改动可以合并", "by": "human" }
-  ],
-  "nodes": [
-    { "id": "fix", "type": "agent", "prompt": "修复：{{inputs.issue}}", "writes": ["src/**", "tests/**"],
-      "accept": ["新加的测试在修复前会失败，修复后通过"] }
-  ]
-}
+```bash
+flowmap watch
 ```
 
-| `by` | 谁验 | 不写时的缺省 |
-|---|---|---|
-| `check` | 引擎跑 `run`，退出码 0 才算 | 写了 `run` 就是它 |
-| `self` | 执行者逐条给证据，说不出证据交不了卷 | 步骤上的一句话 |
-| `review` | 另起一个没参与的 Agent 逐条核实 | 环节、整条流程上的一句话 |
-| `human` | 你 | — |
+```text
+需求上线  ━━━━━─────────── 5/14  进行中 · 10 分
 
-- **开工前就看得到。** 任务书里除了自己的标准，还写着“做完后别人会按这些来验”，不用等被打回才知道。
-- **没达到就带着证据回去。** 环节的标准没过，会回到里面该改的那一步（`fix` 可以指定），原因写进它下一轮的任务书。
-- **Agent 步骤必须有标准**，否则 `check` 不通过。
-- `check` 还会提醒两类写了等于没写的标准：含糊的词（“合理”“完善”），以及全靠执行者自己说的步骤。`--strict` 时当错误处理。
+  ✓ 拉取最新代码
+  ✓ 安装依赖
+  ✓ 生成接口类型
+  ✓ 整理需求清单
+  ▶ 开发环节
+  │  ✓ 拆任务
+  │  ┌ ▶ 写代码  Agent 在做 · 10 分
+  │  └ ▶ 写文档  Agent 在做 · 10 分
+  │  · 检查
+  │  · 独立评审
+  · 打包
+  · 上传到测试环境
+  · 冒烟测试
+  · 产品验收
+  · 发布
+```
 
-写标准时记住三件事：写结果，不写过程；写到换个人来验也是同一个结论；能用命令验的就写 `run`，而且命令要真的验了那句话——`text` 写“每种情况都有测试”，`run` 只是跑一遍测试，就漏掉了一半。
+不用 Agent 也能先跑一条纯脚本的流程，见[快速上手](https://zanel1u.github.io/agent-flowmap/guide/quickstart)。
 
-## 格式
+## 流程长这样
 
-完整例子：[`examples/bugfix.json`](examples/bugfix.json)（写代码），[`examples/research.map.ts`](examples/research.map.ts)（不写代码：拆问题、并行查证、写结论、发 webhook）。字段说明见 [`docs/format.md`](docs/format.md)。
+```yaml
+format: flowmap/v1
+id: fix
+name: 修缺陷
+inputs:
+  type: object
+  required: [issue]
+  properties:
+    issue: {type: string}
+nodes:
+  - id: repair
+    type: stage
+    name: 修复环节
+    goal: 缺陷修好，行为和描述一致
+    accept:
+      - {id: tests, text: 全部测试通过, run: make test} # 引擎跑命令来验
+      - {id: edge, text: 刚好等于边界的输入也按描述的结果算} # 另起一个 Agent 来核实
+      - {id: ok, text: 改动可以合并, by: human} # 停下来等你
+    nodes:
+      - id: fix
+        type: agent
+        prompt: '修复：{{inputs.issue}}'
+        writes: [src/**, tests/**]
+        accept: [新加的测试在修复前会失败，修复后通过]
+```
 
 | 节点 | 谁执行 |
 |---|---|
 | `script` | 引擎跑命令、Bash、Python、Node |
-| `http` | 引擎发请求 / webhook |
-| `agent` | 一个新的子 Agent（`inline` 时由当前会话自己做） |
+| `http` | 引擎发请求、webhook |
+| `agent` | 一个新的子 Agent，或者当前会话自己（`inline`） |
 | `human` | 你 |
-| `stage` | 一个环节：里面是一张子图，可以写在原地，也可以引用另一个文件 |
+| `stage` | 一个环节：里面是一张子图，可以引用另一个文件 |
 
-连线可以带条件（按结论标签，或按产物里的某个字段），可以汇合、并行、按清单逐项展开、打回到前面某一步并限制次数。
+JSON 也认，字段一样，用 `flowmap convert` 互转。流程很大时可以用 TypeScript 写，有补全和类型检查，见 [`examples/research.map.ts`](examples/research.map.ts)。
 
-用 TypeScript 写有补全和类型检查，产出的还是普通 JSON：
+## 接进各家 Agent
 
-```bash
-node packages/kit/src/cli.ts build examples/research.map.ts
-```
-
-脚本步骤用什么语言都行：输入、产物、结论都走环境变量和文件。TypeScript 有现成的 `@agent-flowmap/kit/step`；Python 读 `$FLOWMAP_INPUTS`、写 `$FLOWMAP_RESULT_FILE` 即可。
-
-## 仓库里有什么
-
-| 目录 | 语言 | 内容 |
+| | 技能说明 | hook |
 |---|---|---|
-| `crates/flowmap` | Rust | 引擎和命令行。单个可执行文件，约 5 MB，运行时不依赖 Node 或 Python |
-| `packages/kit` | TypeScript | 流程的类型和编写工具、脚本步骤助手、从 Friday / LoopForge 导入 |
-| `packages/viewer` | TypeScript | 可视化页面，构建成一个 HTML 嵌进命令行 |
-| `skill/agent-flowmap` | — | 给 Agent 的说明，二十来行 |
+| Claude Code、Codex | 有 | 拦提前收工、聊天里批准、自动显示进度 |
+| Cursor | 有 | 同上，但进度要用 `flowmap watch` 看 |
+| Kimi Code、OpenCode、Gemini CLI 等 | 有 | 不装 |
 
-```bash
-cargo test && npm install && npm test
-```
+**不装 hook 也能触发、也能走完**，装了更稳。默认装进当前项目，可以提交给团队；`--global` 装给自己的所有项目。两者怎么选、还想更稳怎么办，见[接进你的 Agent](docs/guide/agents.md)。
 
-改了 `packages/viewer` 之后运行 `npm run build`，再重新编译 Rust。
+## 常用命令
+
+| 命令 | 做什么 |
+|---|---|
+| `install` / `doctor` / `uninstall` | 装进 Agent；看装好没有；去掉 |
+| `watch` / `status` / `view` | 终端里一直看进度；看一眼；浏览器里实时看 |
+| `check` / `render` / `convert` | 检查流程，一次报出全部问题；画成图；YAML 和 JSON 互转 |
+| `decide` / `report` | 你来做决定；验收单：每条标准谁验的、凭什么 |
+| `stop` / `resume` / `retry` | 停、续、从某一步重来 |
+| `start` / `next` / `submit` | 给 Agent 用的：开始；现在该做什么；交卷 |
+
+## 文档
+
+| 想知道 | 看这里 |
+|---|---|
+| 它是怎么带着 Agent 跑起来的 | [一次运行的全过程](docs/implementation/walkthrough.md) |
+| 代码怎么组织、状态机怎么转 | [整体是怎么实现的](docs/implementation/overview.md) |
+| 怎么让便宜的小模型也不走偏、从 GSD 学了什么 | [让能力弱的模型也走得稳](docs/implementation/agent-first.md) |
+| 为什么不直接写进提示词、为什么不用现成框架 | [为什么这样设计](docs/implementation/decisions.md) |
+| 踩过哪些坑 | [遇到的问题](docs/implementation/pitfalls.md) |
+| 怎么写出能核对的标准 | [写好验收标准](docs/guide/acceptance.md) |
+
+## 现在的状态
+
+0.1 版，能用，还没有发布到包仓库。
+
+- macOS 和 Linux 上通过全部测试，不支持 Windows。
+- 命令行输出目前只有中文。
+- hook 在 Codex 里实际跑通过。**还没实际验证**：Claude Code 里的 hook、Cursor、Kimi。
+
+做过的验证、数字的出处和没验证的部分，都在[验证记录](docs/reference/verification.md)里。
 
 ## 边界
 
 - **防走偏，不防蓄意作弊。** Agent 和引擎在同一台机器、同一个用户下，挡得住遗漏和自作主张，挡不住存心绕过。
-- `self` 的标准只能保证它逐条看过、给了说法，不能保证说法是真的。重要的标准用 `check`、`review` 或 `human`。验收单会数出有多少条没人复核。
-- 写入范围检查看不到 git 忽略的文件。
+- 执行者自己举证的标准，只能保证它逐条看过、给了说法，不能保证说法是真的。重要的标准用命令、评审或人来验。
 - 一次运行只在一台机器上。
 
-做过哪些验证、还差什么，见 [`docs/verification.md`](docs/verification.md)。
+## 参与贡献
+
+欢迎提 issue 和 PR，开始之前请看[贡献指南](CONTRIBUTING.md)。
+
+## 许可证
+
+[MIT](LICENSE)

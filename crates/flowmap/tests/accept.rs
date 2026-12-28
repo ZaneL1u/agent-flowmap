@@ -1,7 +1,10 @@
 //! 验收标准：谁来验、开工前看得到、一条都不能漏、没达到就回到该改的那一步。
+// 测试里直接传 json!(…) 更好读
+#![allow(clippy::needless_pass_by_value)]
+
 mod common;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn repo(t: &T) -> String {
     let w = t.path("ws");
@@ -27,7 +30,10 @@ fn agent_cannot_skip_or_fake() {
     );
     let n = r.next();
     let a = &n.tasks[0];
-    assert!(!n.text.contains("做 b") && !r.brief(a).contains("做 b"), "只看得到手里这一步");
+    assert!(
+        !n.text.contains("做 b") && !r.brief(a).contains("做 b"),
+        "只看得到手里这一步"
+    );
     refused(r.submit("b#1", &[]), "没有任务");
     refused(r.submit(a, &[]), "缺少产物");
     r.put("a.json", r#"{"title":"x"}"#);
@@ -55,37 +61,71 @@ fn every_criterion_needs_evidence() {
     let b = r.brief(&a);
     assert!(b.contains("[len] 正文不少于 300 字") && b.contains("\"src\""));
     refused(r.finish(&a, "x"), "--accept");
-    refused(r.submit(&a, &["--accept", &answers(&["len"])]), "标准 src「每个数字都有出处」没有给结论");
     refused(
-        r.submit(&a, &["--accept", r#"{"len":{"ok":true,"evidence":"好"},"src":{"ok":true,"evidence":"逐个核对过"}}"#]),
+        r.submit(&a, &["--accept", &answers(&["len"])]),
+        "标准 src「每个数字都有出处」没有给结论",
+    );
+    refused(
+        r.submit(
+            &a,
+            &[
+                "--accept",
+                r#"{"len":{"ok":true,"evidence":"好"},"src":{"ok":true,"evidence":"逐个核对过"}}"#,
+            ],
+        ),
         "没有写证据",
     );
     refused(
         r.submit(&a, &["--accept", r#"{"len":{"ok":false,"evidence":"只有 200 字"},"src":{"ok":true,"evidence":"逐个核对过"}}"#]),
         "还没达到",
     );
-    refused(r.submit(&a, &["--accept", &answers(&["len", "src", "zzz"])]), "没有 id 为 zzz");
+    refused(
+        r.submit(&a, &["--accept", &answers(&["len", "src", "zzz"])]),
+        "没有 id 为 zzz",
+    );
     ok(r.submit(&a, &["--accept", &answers(&["len", "src"])]));
     let n = r.next();
-    assert!(n.status == "ok" && n.text.contains("验收标准达到 2 条（执行者自证 2）"), "{}", n.text);
+    assert!(
+        n.status == "ok" && n.text.contains("验收标准达到 2 条（执行者自证 2）"),
+        "{}",
+        n.text
+    );
     let rep = t.run(&["report", r.id()], None).out;
-    assert!(rep.contains("正文不少于 300 字") && rep.contains("没有别人复核"), "{rep}");
+    assert!(
+        rep.contains("正文不少于 300 字") && rep.contains("没有别人复核"),
+        "{rep}"
+    );
 }
 
 /// 任务书里印的交卷命令，原样粘贴只该因为没填证据被拒；填了就能过。
 #[test]
 fn printed_command_works_after_filling_evidence() {
     let t = T::new();
-    let r = t.go(json!([agent("a", json!({"accept": ["结论写在第一段"]}))]), json!([]));
+    let r = t.go(
+        json!([agent("a", json!({"accept": ["结论写在第一段"]}))]),
+        json!([]),
+    );
     let a = r.next().tasks.remove(0);
     r.put("a.txt", "x");
     let b = r.brief(&a);
     let i = b.find("```bash\n").unwrap() + 8;
     let cmd = &b[i..i + b[i..].find("\n```").unwrap()];
-    let sh = |c: &str| std::process::Command::new("bash").args(["-c", c]).output().unwrap();
+    let sh = |c: &str| {
+        std::process::Command::new("bash")
+            .args(["-c", c])
+            .output()
+            .unwrap()
+    };
     assert!(String::from_utf8_lossy(&sh(cmd).stderr).contains("没有写证据"));
-    let o = sh(&cmd.replace("<写证据：看了什么、跑了什么、结果是什么>", "看了第一段，开头就是结论"));
-    assert!(String::from_utf8_lossy(&o.stdout).starts_with("ACCEPTED"), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = sh(&cmd.replace(
+        "<写证据：看了什么、跑了什么、结果是什么>",
+        "看了第一段，开头就是结论",
+    ));
+    assert!(
+        String::from_utf8_lossy(&o.stdout).starts_with("ACCEPTED"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
 }
 
 fn stage(accept: Value) -> Value {
@@ -102,10 +142,11 @@ fn stage(accept: Value) -> Value {
 #[test]
 fn stage_gate_checks_then_reviews_then_asks() {
     let t = T::new();
+    // 5 个汉字加换行是 16 字节。不用 wc -m：它数出来的字数跟着系统的 locale 变
     let r = t
         .try_go(
             stage(json!([
-                {"id": "n", "text": "标题不超过 5 个字", "run": "test $(head -1 make/polish.txt 2>/dev/null || head -1 polish.txt | wc -m) -le 6", "fix": "polish"},
+                {"id": "n", "text": "标题不超过 5 个字", "run": "test $(head -1 make/polish.txt 2>/dev/null || head -1 polish.txt | wc -c) -le 16", "fix": "polish"},
                 {"id": "fact", "text": "没有编造的数字", "fix": "draft"},
                 {"id": "tone", "text": "读起来像人写的", "fix": "polish"},
                 {"id": "boss", "text": "可以对外发", "by": "human", "fix": "draft"},
@@ -115,7 +156,12 @@ fn stage_gate_checks_then_reviews_then_asks() {
         .unwrap();
     let d = r.next().tasks.remove(0);
     let b = r.brief(&d);
-    assert!(b.contains("读者三分钟看懂") && b.contains("没有编造的数字（独立评审）") && b.contains("可以对外发（用户）"), "{b}");
+    assert!(
+        b.contains("读者三分钟看懂")
+            && b.contains("没有编造的数字（独立评审）")
+            && b.contains("可以对外发（用户）"),
+        "{b}"
+    );
     assert!(!b.contains("读起来像人写的"), "归别的步骤改的标准不塞给它");
     ok(r.finish(&d, "稿"));
     let p = r.next().tasks.remove(0);
@@ -133,16 +179,24 @@ fn stage_gate_checks_then_reviews_then_asks() {
     assert_eq!(v, "make/$review#1");
     let b = r.brief(&v);
     assert!(
-        b.contains("[fact] 没有编造的数字") && !b.contains("可以对外发") && b.contains("不要改动工作目录里的任何文件"),
+        b.contains("[fact] 没有编造的数字")
+            && !b.contains("可以对外发")
+            && b.contains("不要改动工作目录里的任何文件"),
         "{b}"
     );
-    refused(r.submit(&v, &["--accept", &answers(&["fact"])]), "标准 tone");
+    refused(
+        r.submit(&v, &["--accept", &answers(&["fact"])]),
+        "标准 tone",
+    );
     let no = r#"{"fact":{"ok":false,"evidence":"第二段的 37% 查不到出处"},"tone":{"ok":false,"evidence":"三段都以“首先”开头"}}"#;
     ok(r.submit(&v, &["--accept", no]));
     let d = r.next().tasks.remove(0);
     assert_eq!(d, "make/draft#2");
     let b = r.brief(&d);
-    assert!(b.contains("第二段的 37% 查不到出处") && !b.contains("首先"), "{b}");
+    assert!(
+        b.contains("第二段的 37% 查不到出处") && !b.contains("首先"),
+        "{b}"
+    );
     ok(r.finish(&d, "稿2"));
     let p = r.next().tasks.remove(0);
     assert!(r.brief(&p).contains("三段都以“首先”开头"));
@@ -152,12 +206,21 @@ fn stage_gate_checks_then_reviews_then_asks() {
 
     // 用户最后验，看得到前面谁验过什么
     let n = r.next();
-    assert!(n.status == "ask" && n.text.contains("可以对外发") && n.text.contains("✓ 没有编造的数字（独立评审"), "{}", n.text);
+    assert!(
+        n.status == "ask"
+            && n.text.contains("可以对外发")
+            && n.text.contains("✓ 没有编造的数字（独立评审"),
+        "{}",
+        n.text
+    );
     assert!(!r.work.join("shipped").exists());
     t.chat(&format!("批准 {}", r.code()));
     let n = r.next();
     assert!(
-        n.status == "ok" && n.text.contains("引擎跑命令 3") && n.text.contains("独立评审 2") && n.text.contains("用户 1"),
+        n.status == "ok"
+            && n.text.contains("引擎跑命令 3")
+            && n.text.contains("独立评审 2")
+            && n.text.contains("用户 1"),
         "{}",
         n.text
     );
@@ -167,7 +230,13 @@ fn stage_gate_checks_then_reviews_then_asks() {
 fn step_can_ask_for_outside_review() {
     let t = T::new();
     let r = t.go(
-        json!([agent("a", json!({"accept": [{"text": "口径和财务一致", "by": "review"}]})), sh("z", "touch z", json!({}))]),
+        json!([
+            agent(
+                "a",
+                json!({"accept": [{"text": "口径和财务一致", "by": "review"}]})
+            ),
+            sh("z", "touch z", json!({}))
+        ]),
         json!(["a -> z"]),
     );
     let a = r.next().tasks.remove(0);
@@ -176,7 +245,13 @@ fn step_can_ask_for_outside_review() {
     let v = r.next().tasks.remove(0);
     assert_eq!(v, "a~review#1");
     assert!(!r.work.join("z").exists());
-    ok(r.submit(&v, &["--accept", r#"{"a1":{"ok":false,"evidence":"含税和不含税混用了"}}"#]));
+    ok(r.submit(
+        &v,
+        &[
+            "--accept",
+            r#"{"a1":{"ok":false,"evidence":"含税和不含税混用了"}}"#,
+        ],
+    ));
     let a = r.next().tasks.remove(0);
     assert!(a == "a#2" && r.brief(&a).contains("含税和不含税混用了"));
 }
@@ -192,11 +267,20 @@ fn review_can_name_items() {
         json!(["list -> page"]),
     );
     for x in r.next().tasks {
-        r.put(&format!("{}.txt", r.state()["tasks"][&x]["item"].as_str().unwrap()), "x");
+        r.put(
+            &format!("{}.txt", r.state()["tasks"][&x]["item"].as_str().unwrap()),
+            "x",
+        );
         ok(r.submit(&x, &[]));
     }
     let v = r.next().tasks.remove(0);
-    ok(r.submit(&v, &["--accept", r#"{"a1":{"ok":false,"evidence":"第二张图 404","items":["b"]}}"#]));
+    ok(r.submit(
+        &v,
+        &[
+            "--accept",
+            r#"{"a1":{"ok":false,"evidence":"第二张图 404","items":["b"]}}"#,
+        ],
+    ));
     assert_eq!(r.next().tasks, ["page[b]#2"]);
 }
 
@@ -222,14 +306,30 @@ fn whole_flow_has_criteria_too() {
 #[test]
 fn accepted_with_known_gaps_is_reported() {
     let t = T::new();
-    let r = t.go(json!([agent("a", json!({"maxReworks": 0, "accept": [{"text": "没有错别字", "by": "review"}]}))]), json!([]));
+    let r = t.go(
+        json!([agent(
+            "a",
+            json!({"maxReworks": 0, "accept": [{"text": "没有错别字", "by": "review"}]})
+        )]),
+        json!([]),
+    );
     ok(r.finish(&r.next().tasks[0], "x"));
     let v = r.next().tasks.remove(0);
-    ok(r.submit(&v, &["--accept", r#"{"a1":{"ok":false,"evidence":"第三行写错了两个字"}}"#]));
+    ok(r.submit(
+        &v,
+        &[
+            "--accept",
+            r#"{"a1":{"ok":false,"evidence":"第三行写错了两个字"}}"#,
+        ],
+    ));
     assert!(r.next().text.contains("第三行写错了两个字"));
     t.chat(&format!("批准 {} 先这样", r.code()));
     let n = r.next();
-    assert!(n.status == "ok" && n.text.contains("1 条没达到、由用户决定接受"), "{}", n.text);
+    assert!(
+        n.status == "ok" && n.text.contains("1 条没达到、由用户决定接受"),
+        "{}",
+        n.text
+    );
 }
 
 #[test]
@@ -243,13 +343,23 @@ fn check_insists_on_usable_criteria() {
     let e = check(json!({"nodes": [agent("a", json!({"accept": []}))]}));
     assert!(e.contains("没有写验收标准"), "{e}");
     let e = check(stage(json!(["没有编造的数字"])));
-    assert!(e.contains("回哪一步改") && e.contains("make/draft、make/polish"), "{e}");
+    assert!(
+        e.contains("回哪一步改") && e.contains("make/draft、make/polish"),
+        "{e}"
+    );
     let e = check(stage(json!([{"text": "x", "by": "self", "fix": "draft"}])));
     assert!(e.contains("不能由执行者自己验"), "{e}");
-    let e = check(json!({"nodes": [agent("a", json!({"accept": [{"text": "单测过", "by": "check"}]}))]}));
+    let e = check(
+        json!({"nodes": [agent("a", json!({"accept": [{"text": "单测过", "by": "check"}]}))]}),
+    );
     assert!(e.contains("就要写 run"), "{e}");
     let e = check(json!({"nodes": [agent("a", json!({"accept": ["代码结构合理"]}))]}));
-    assert!(e.contains("“合理”没法核对") && e.contains("全靠它自己说") && e.contains("整条流程 没有写环节验收标准"), "{e}");
+    assert!(
+        e.contains("“合理”没法核对")
+            && e.contains("全靠它自己说")
+            && e.contains("整条流程 没有写环节验收标准"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -258,8 +368,20 @@ fn old_file_is_not_evidence() {
     let w = t.path("ws");
     std::fs::create_dir_all(&w).unwrap();
     std::fs::write(w.join("a.txt"), "上次留下的").unwrap();
-    assert!(std::process::Command::new("touch").args(["-t", "202601010000"]).arg(w.join("a.txt")).status().unwrap().success());
-    let r = t.try_go(json!({"nodes": [agent("a", json!({}))]}), &["-w", w.to_str().unwrap()]).unwrap();
+    assert!(
+        std::process::Command::new("touch")
+            .args(["-t", "202601010000"])
+            .arg(w.join("a.txt"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let r = t
+        .try_go(
+            json!({"nodes": [agent("a", json!({}))]}),
+            &["-w", w.to_str().unwrap()],
+        )
+        .unwrap();
     refused(r.submit(&r.next().tasks[0], &[]), "旧文件");
 }
 
@@ -267,7 +389,12 @@ fn old_file_is_not_evidence() {
 fn write_scope() {
     let t = T::new();
     let ws = repo(&t);
-    let r = t.try_go(json!({"nodes": [agent("a", json!({"writes": ["src/**"]}))]}), &["-w", &ws]).unwrap();
+    let r = t
+        .try_go(
+            json!({"nodes": [agent("a", json!({"writes": ["src/**"]}))]}),
+            &["-w", &ws],
+        )
+        .unwrap();
     let a = r.next().tasks.remove(0);
     r.put("src/x.py", "22");
     r.put("conf.py", "22");
@@ -283,11 +410,18 @@ fn write_scope() {
 fn reviewer_cannot_touch_files_even_when_rejecting() {
     let t = T::new();
     let ws = repo(&t);
-    let r =
-        t.try_go(json!({"nodes": [agent("a", json!({"accept": [{"text": "能跑", "by": "review"}]}))]}), &["-w", &ws]).unwrap();
+    let r = t
+        .try_go(
+            json!({"nodes": [agent("a", json!({"accept": [{"text": "能跑", "by": "review"}]}))]}),
+            &["-w", &ws],
+        )
+        .unwrap();
     ok(r.finish(&r.next().tasks[0], "x"));
     let v = r.next().tasks.remove(0);
-    let no = ["--accept", r#"{"a1":{"ok":false,"evidence":"一跑就报错退出"}}"#];
+    let no = [
+        "--accept",
+        r#"{"a1":{"ok":false,"evidence":"一跑就报错退出"}}"#,
+    ];
     r.put("conf.py", "33");
     refused(r.submit(&v, &no), "conf.py");
     git(&r.work, &["checkout", "-q", "conf.py"]);

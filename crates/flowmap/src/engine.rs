@@ -4,16 +4,20 @@
 
 use crate::brief;
 use crate::driver;
-use crate::error::{refuse, Error, Result};
+use crate::error::{Error, Result, refuse};
+use crate::host;
 use crate::sched;
 use crate::schema;
-use crate::spec::{load, By, Criterion, Graph, Node};
-use crate::store::*;
+use crate::spec::{By, Criterion, Graph, Node, load};
+use crate::store::{
+    Feedback, Issue, Meta, Proof, Run, Slot, State, Status, Task, Wait, all_runs, dump, epoch,
+    home, now, slug, task_slug, write,
+};
 use crate::tpl::{artifacts, deep, render, text};
 use crate::work::{self, tail};
 use indexmap::IndexMap;
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
@@ -25,12 +29,20 @@ pub const BLANK: &str = "<写证据：看了什么、跑了什么、结果是什
 pub fn bin() -> String {
     std::env::var("FLOWMAP_BIN")
         .ok()
-        .or_else(|| std::env::current_exe().ok().map(|p| p.display().to_string()))
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.display().to_string())
+        })
         .unwrap_or_else(|| "flowmap".into())
 }
 
 pub fn quote(s: &str) -> String {
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c)) {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c))
+    {
         s.into()
     } else {
         format!("'{}'", s.replace('\'', "'\"'\"'"))
@@ -38,7 +50,11 @@ pub fn quote(s: &str) -> String {
 }
 
 pub fn cmd(args: &[&str]) -> String {
-    std::iter::once(bin().as_str()).chain(args.iter().copied()).map(quote).collect::<Vec<_>>().join(" ")
+    std::iter::once(bin().as_str())
+        .chain(args.iter().copied())
+        .map(quote)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ---------------------------------------------------------------------------
@@ -51,24 +67,75 @@ pub struct Start<'a> {
     pub workspace: Option<&'a str>,
     pub name: Option<&'a str>,
     pub agent_cmd: Option<String>,
+    /// 就算有一模一样的在跑，也另开一次
+    pub anew: bool,
 }
 
-pub fn start(path: &Path, a: Start) -> Result<Run> {
+/// 同一张图、同样的输入、同一个工作目录，而且还没结束的运行。
+/// Agent 忘了自己开始过、又运行一遍 `start` 时，接着原来那次，不会两条流程同时改一份代码。
+fn twin(g: &Graph, inputs: &Value, work: Option<&Path>, agent: Option<&str>) -> Option<Run> {
+    let sha = g.sha();
+    all_runs(None)
+        .iter()
+        .rev()
+        .filter_map(|d| Run::open(d).ok())
+        .find(|r| {
+            r.meta.sha == sha
+                && r.meta.inputs == *inputs
+                && r.meta.agent_cmd.as_deref() == agent
+                && work.map_or(r.work().starts_with(&r.dir), |w| w == r.work())
+                && r.state().is_ok_and(|s| s.status == Status::Running)
+        })
+}
+
+/// 返回 (运行, 是不是接着原来那次)。
+pub fn start(path: &Path, a: Start) -> Result<(Run, bool)> {
     let g = load(path)?;
     let mut inputs = a.inputs;
     let mut bad = vec![];
     if let Some(want) = &g.top.inputs {
-        for (k, p) in want.get("properties").and_then(Value::as_object).into_iter().flatten() {
+        for (k, p) in want
+            .get("properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             if let Some(d) = p.get("default") {
                 inputs.entry(k.clone()).or_insert_with(|| d.clone());
             }
         }
-        bad.extend(schema::errors(&Value::Object(inputs.clone()), want, "").into_iter().map(|x| format!("输入不合格：{x}")));
+        bad.extend(
+            schema::errors(&Value::Object(inputs.clone()), want, "")
+                .into_iter()
+                .map(|x| format!("输入不合格：{x}")),
+        );
     }
-    bad.extend(g.unbound().iter().map(|(k, v)| format!("{k} 依赖还没接上的能力 {v}")));
-    bad.extend(g.secrets().iter().filter(|s| secret(s).is_none()).map(|s| format!("缺少环境变量 {s}")));
+    bad.extend(
+        g.unbound()
+            .iter()
+            .map(|(k, v)| format!("{k} 依赖还没接上的能力 {v}")),
+    );
+    bad.extend(
+        g.secrets()
+            .iter()
+            .filter(|s| secret(s).is_none())
+            .map(|s| format!("缺少环境变量 {s}")),
+    );
     if !bad.is_empty() {
         return Err(Error::Map(bad));
+    }
+    let work = match a.workspace {
+        Some(w) => {
+            fs::create_dir_all(w)?;
+            Some(Path::new(w).canonicalize()?)
+        }
+        None => None,
+    };
+    let inputs = Value::Object(inputs);
+    if a.name.is_none() && !a.anew {
+        if let Some(r) = twin(&g, &inputs, work.as_deref(), a.agent_cmd.as_deref()) {
+            return Ok((r, true));
+        }
     }
     let base = home(None);
     if !base.join(".gitignore").exists() {
@@ -78,37 +145,52 @@ pub fn start(path: &Path, a: Start) -> Result<Run> {
     let id = match a.name {
         Some(n) if slug(n) != n || n.is_empty() => return refuse(format!("运行名不合法：{n}")),
         Some(n) if runs.join(n).exists() => {
-            return refuse(format!("运行 {n} 已存在，换个名字，或用 {} 继续", cmd(&["next", n])));
+            return refuse(format!(
+                "运行 {n} 已存在，换个名字，或用 {} 继续",
+                cmd(&["next", n])
+            ));
         }
         Some(n) => n.to_string(),
         None => {
-            let b = format!("{}-{}", slug(&g.top.id), chrono::Local::now().format("%m%d-%H%M%S"));
-            (1..).map(|i| if i == 1 { b.clone() } else { format!("{b}-{i}") }).find(|x| !runs.join(x).exists()).unwrap_or(b)
+            let b = format!(
+                "{}-{}",
+                slug(&g.top.id),
+                jiff::ZonedDateTime::now().strftime("%m%d-%H%M%S")
+            );
+            let mut id = b.clone();
+            let mut i = 2;
+            while runs.join(&id).exists() {
+                id = format!("{b}-{i}");
+                i += 1;
+            }
+            id
         }
     };
     let d = runs.join(&id);
-    let mut meta = Meta {
+    let meta = Meta {
         sha: g.sha(),
         map: path.canonicalize()?.display().to_string(),
-        workspace: d.join("work"),
-        inputs: Value::Object(inputs),
+        workspace: work.unwrap_or_else(|| d.join("work")),
+        inputs,
         created: now(),
         agent_cmd: a.agent_cmd,
-        session: std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+        session: host::session(),
         graph: g,
     };
-    if let Some(w) = a.workspace {
-        fs::create_dir_all(w)?;
-        meta.workspace = Path::new(w).canonicalize()?;
-    }
     let run = Run::create(&d, &meta, &sched::init(&meta.graph))?;
     fs::create_dir_all(run.work())?;
+    if let Some(t) = host::thread() {
+        run.lead(&t)?;
+    }
     run.tx(|st| {
-        st.event("run.started", json!({"map": meta.graph.top.id, "sha": meta.sha[..12]}));
+        st.event(
+            "run.started",
+            json!({"map": meta.graph.top.id, "sha": meta.sha[..12]}),
+        );
         Ok(())
     })?;
     driver::spawn(&run)?;
-    Ok(run)
+    Ok((run, false))
 }
 
 pub fn secret(name: &str) -> Option<String> {
@@ -118,7 +200,9 @@ pub fn secret(name: &str) -> Option<String> {
 pub fn ctx_of(run: &Run, node: &Node, item: Option<Value>) -> Result<Value> {
     let mut inputs = run.meta.inputs.clone();
     for w in &node.with {
-        if let (Value::Object(new), Value::Object(o)) = (deep(w, &json!({"inputs": inputs}))?, &mut inputs) {
+        if let (Value::Object(new), Value::Object(o)) =
+            (deep(w, &json!({"inputs": inputs}))?, &mut inputs)
+        {
             o.extend(new);
         }
     }
@@ -131,7 +215,13 @@ pub fn ctx_of(run: &Run, node: &Node, item: Option<Value>) -> Result<Value> {
         let st = run.state()?;
         let read = |n: String| {
             let t = work::read_artifact(run, &st, &n)?;
-            Some((n, serde_json::from_str(&t).ok().filter(|v: &Value| v.is_object() || v.is_array()).unwrap_or(Value::String(t))))
+            Some((
+                n,
+                serde_json::from_str(&t)
+                    .ok()
+                    .filter(|v: &Value| v.is_object() || v.is_array())
+                    .unwrap_or(Value::String(t)),
+            ))
         };
         c["artifacts"] = Value::Object(used.into_iter().filter_map(read).collect());
     }
@@ -160,7 +250,11 @@ pub fn allowed(node: &Node, ctx: &Value) -> Result<Option<Vec<String>>> {
     if !node.read_only && node.writes.is_none() {
         return Ok(None);
     }
-    let w = node.writes.iter().flatten().chain(node.outputs.iter().map(|o| &o.path));
+    let w = node
+        .writes
+        .iter()
+        .flatten()
+        .chain(node.outputs.iter().map(|o| &o.path));
     w.map(|x| render(x, ctx)).collect::<Result<_>>().map(Some)
 }
 
@@ -180,7 +274,11 @@ fn items_of(run: &Run, st: &State, node: &Node, at: &str) -> Result<IndexMap<Str
     };
     let mut out = IndexMap::new();
     for (i, x) in list.iter().enumerate() {
-        let k = if x.is_object() { ["key", "id", "name"].iter().find_map(|f| x.get(f)) } else { Some(x) };
+        let k = if x.is_object() {
+            ["key", "id", "name"].iter().find_map(|f| x.get(f))
+        } else {
+            Some(x)
+        };
         let k = match k {
             Some(Value::String(s)) if !s.is_empty() => s.clone(),
             Some(Value::Number(n)) => n.to_string(),
@@ -222,23 +320,48 @@ pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
     let ns = &mut st.nodes[key];
     (ns.status, ns.started, ns.ended, ns.error) = (Status::Running, Some(now()), None, None);
     if node.kind == "human" {
-        let ask = render(node.ask.as_deref().unwrap_or(&node.name), &ctx_of(run, node, None)?)?;
+        let ask = render(
+            node.ask.as_deref().unwrap_or(&node.name),
+            &ctx_of(run, node, None)?,
+        )?;
         if node.notify {
             st.event("human.notified", json!({"node": key, "text": ask}));
             st.notices.push(ask.clone());
             finish_ok(run, st, key, vec![], ask);
         } else {
             let ask = format!("{ask}{}", brief::for_human(run, st, node));
-            hold(run, st, key, None, "approval", ask, Wait { show: node.show.clone(), ..Wait::default() });
+            hold(
+                run,
+                st,
+                key,
+                None,
+                "approval",
+                ask,
+                Wait {
+                    show: node.show.clone(),
+                    ..Wait::default()
+                },
+            );
         }
         return Ok(vec![]);
     }
-    let Some(f) = &node.for_each else { return Ok(vec![new_task(st, key, &node.kind, None)]) };
+    let Some(f) = &node.for_each else {
+        return Ok(vec![new_task(st, key, &node.kind, None)]);
+    };
     let items = items_of(run, st, node, &f.items)?;
     write(&items_file(run, key), &dump(&items))?;
     let ns = &mut st.nodes[key];
-    let (keep, mut old) = (std::mem::take(&mut ns.keep), ns.items.take().unwrap_or_default());
-    let slot = |k: &String| if keep.contains(k) { old.swap_remove(k).unwrap_or_default() } else { Slot::default() };
+    let (keep, mut old) = (
+        std::mem::take(&mut ns.keep),
+        ns.items.take().unwrap_or_default(),
+    );
+    let slot = |k: &String| {
+        if keep.contains(k) {
+            old.swap_remove(k).unwrap_or_default()
+        } else {
+            Slot::default()
+        }
+    };
     let mut slot = slot;
     ns.items = Some(items.keys().map(|k| (k.clone(), slot(k))).collect());
     if items.is_empty() {
@@ -251,14 +374,27 @@ pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
 pub fn top_up(run: &Run, st: &mut State) -> Vec<String> {
     let mut todo = vec![];
     for (key, ns) in &mut st.nodes {
-        let (Status::Running, Some(items), Some(f)) = (ns.status, &mut ns.items, &run.g().nodes[key].for_each) else { continue };
-        let busy = items.values().filter(|x| x.status == Status::Running).count();
-        for (k, x) in items.iter_mut().filter(|(_, x)| x.status == Status::Pending).take(f.parallel.max(1).saturating_sub(busy)) {
+        let (Status::Running, Some(items), Some(f)) =
+            (ns.status, &mut ns.items, &run.g().nodes[key].for_each)
+        else {
+            continue;
+        };
+        let busy = items
+            .values()
+            .filter(|x| x.status == Status::Running)
+            .count();
+        for (k, x) in items
+            .iter_mut()
+            .filter(|(_, x)| x.status == Status::Pending)
+            .take(f.parallel.max(1).saturating_sub(busy))
+        {
             x.status = Status::Running;
             todo.push((key.clone(), k.clone()));
         }
     }
-    todo.into_iter().map(|(key, k)| new_task(st, &key, &run.g().nodes[&key].kind, Some(&k))).collect()
+    todo.into_iter()
+        .map(|(key, k)| new_task(st, &key, &run.g().nodes[&key].kind, Some(&k)))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -268,14 +404,29 @@ pub fn top_up(run: &Run, st: &mut State) -> Vec<String> {
 fn code() -> String {
     const ABC: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
     let mut b = [0u8; 4];
-    if fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {
-        b = (epoch().to_bits() as u32).to_le_bytes();
+    if fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_err()
+    {
+        // 没有 /dev/urandom 时用时间的低位代替
+        let [b0, b1, b2, b3, ..] = epoch().to_bits().to_le_bytes();
+        b = [b0, b1, b2, b3];
     }
-    b.iter().map(|x| ABC[*x as usize % ABC.len()] as char).collect()
+    b.iter()
+        .map(|x| ABC[*x as usize % ABC.len()] as char)
+        .collect()
 }
 
 /// 停下来等人。每次停都有一个新的短码，人的答复必须带上它，所以不会批错对象。
-pub fn hold(run: &Run, st: &mut State, key: &str, item: Option<&str>, kind: &str, reason: String, extra: Wait) {
+pub fn hold(
+    run: &Run,
+    st: &mut State,
+    key: &str,
+    item: Option<&str>,
+    kind: &str,
+    reason: String,
+    extra: Wait,
+) {
     let c = loop {
         let c = code();
         if !st.waits.contains_key(&c) {
@@ -289,15 +440,34 @@ pub fn hold(run: &Run, st: &mut State, key: &str, item: Option<&str>, kind: &str
         _ => &["approve", "retry", "reject", "stop"],
     };
     let can = !run.g().nodes[key].reject_to.is_empty();
-    let actions = acts.iter().filter(|a| **a != "reject" || can).map(|a| a.to_string()).collect();
-    st.event("human.waiting", json!({"node": key, "item": item, "kind": kind, "code": c, "reason": reason}));
+    let actions = acts
+        .iter()
+        .filter(|a| **a != "reject" || can)
+        .map(std::string::ToString::to_string)
+        .collect();
+    st.event(
+        "human.waiting",
+        json!({"node": key, "item": item, "kind": kind, "code": c, "reason": reason}),
+    );
     st.waits.insert(
         c,
-        Wait { node: key.into(), item: item.map(String::from), kind: kind.into(), reason, actions, since: now(), ..extra },
+        Wait {
+            node: key.into(),
+            item: item.map(String::from),
+            kind: kind.into(),
+            reason,
+            actions,
+            since: now(),
+            ..extra
+        },
     );
     st.slot(key, item).status = Status::Waiting;
     let ns = &mut st.nodes[key];
-    let busy = ns.items.iter().flatten().any(|(_, x)| matches!(x.status, Status::Running | Status::Pending));
+    let busy = ns
+        .items
+        .iter()
+        .flatten()
+        .any(|(_, x)| matches!(x.status, Status::Running | Status::Pending));
     if item.is_some() && !busy {
         ns.status = Status::Waiting;
     }
@@ -305,14 +475,21 @@ pub fn hold(run: &Run, st: &mut State, key: &str, item: Option<&str>, kind: &str
 
 fn void(st: &mut State, keys: &HashSet<String>) {
     let mut gone = vec![];
-    for (tid, t) in st.tasks.iter_mut().filter(|(_, t)| t.open && keys.contains(&t.node)) {
+    for (tid, t) in st
+        .tasks
+        .iter_mut()
+        .filter(|(_, t)| t.open && keys.contains(&t.node))
+    {
         (t.open, t.void) = (false, true);
         gone.push(tid.clone());
     }
-    gone.into_iter().for_each(|t| st.event("task.void", json!({"task": t})));
+    for t in gone {
+        st.event("task.void", json!({"task": t}));
+    }
     st.waits.retain(|_, w| !keys.contains(&w.node));
     st.artifacts.retain(|_, a| !keys.contains(&a.node));
-    st.accept.retain(|k, _| !keys.contains(k.split('[').next().unwrap_or(k)));
+    st.accept
+        .retain(|k, _| !keys.contains(k.split('[').next().unwrap_or(k)));
 }
 
 /// 打回：目标和受影响的下游重来，问题写进返工者的任务书。
@@ -328,9 +505,30 @@ pub fn rework(
     let g = run.g();
     let keys = sched::plan_rework(g, by, target)?;
     if !force && sched::exhausted(g, st, target) {
-        let lines: String = issues.iter().take(5).map(|i| format!("\n{}", tail(&i.line(), 400))).collect();
-        let why = format!("{} 已返工 {} 次，仍没通过「{}」：{lines}", g.nodes[target].name, g.cap(target), g.nodes[by].name);
-        hold(run, st, by, None, "rework_limit", why, Wait { target: Some(target.into()), issues, ..Wait::default() });
+        let lines: String = issues
+            .iter()
+            .take(5)
+            .map(|i| format!("\n{}", tail(&i.line(), 400)))
+            .collect();
+        let why = format!(
+            "{} 已返工 {} 次，仍没通过「{}」：{lines}",
+            g.nodes[target].name,
+            g.cap(target),
+            g.nodes[by].name
+        );
+        hold(
+            run,
+            st,
+            by,
+            None,
+            "rework_limit",
+            why,
+            Wait {
+                target: Some(target.into()),
+                issues,
+                ..Wait::default()
+            },
+        );
         return Ok(());
     }
     // 每个问题都点了名：没被点名又已通过的项不用重做，产物和验收结果继续有效
@@ -339,12 +537,21 @@ pub fn rework(
     let mut keep = vec![];
     if each && !named.is_empty() && named.len() == issues.len() {
         let all = st.nodes[target].items.iter().flatten();
-        keep = all.filter(|(k, x)| x.status == Status::Ok && !named.contains(k)).map(|(k, _)| k.clone()).collect();
+        keep = all
+            .filter(|(k, x)| x.status == Status::Ok && !named.contains(k))
+            .map(|(k, _)| k.clone())
+            .collect();
     }
     let art: Vec<_> = st
         .artifacts
         .iter()
-        .filter(|(_, a)| a.node == target && st.tasks[&a.task].item.as_ref().is_some_and(|i| keep.contains(i)))
+        .filter(|(_, a)| {
+            a.node == target
+                && st.tasks[&a.task]
+                    .item
+                    .as_ref()
+                    .is_some_and(|i| keep.contains(i))
+        })
         .map(|(k, a)| (k.clone(), a.clone()))
         .collect();
     let acc: Vec<_> = keep
@@ -369,13 +576,21 @@ pub fn rework(
     // 不同问题可能归不同的步骤改：各自写进各自的任务书
     let mut split: IndexMap<String, Vec<Issue>> = IndexMap::from([(target.to_string(), vec![])]);
     for i in &issues {
-        let k = i.fix.as_ref().filter(|f| keys.contains(*f)).cloned().unwrap_or_else(|| target.into());
+        let k = i
+            .fix
+            .as_ref()
+            .filter(|f| keys.contains(*f))
+            .cloned()
+            .unwrap_or_else(|| target.into());
         split.entry(k).or_default().push(i.clone());
     }
     for (k, v) in split {
         let n = &mut st.nodes[&k];
         n.reworks += 1;
-        let by = who.map(String::from).unwrap_or_else(|| format!("「{}」没通过，第 {} 次", g.nodes[by].name, n.reworks));
+        let by = who.map_or_else(
+            || format!("「{}」没通过，第 {} 次", g.nodes[by].name, n.reworks),
+            String::from,
+        );
         n.feedback = Some(Feedback { by, issues: v });
     }
     let reset: Vec<&String> = g.real().filter(|k| keys.contains(*k)).collect();
@@ -409,7 +624,10 @@ fn settle_items(run: &Run, st: &mut State, key: &str) {
         return;
     }
     let bad = has(Status::Failed);
-    let back: Vec<Issue> = items.values_mut().flat_map(|x| std::mem::take(&mut x.back)).collect();
+    let back: Vec<Issue> = items
+        .values_mut()
+        .flat_map(|x| std::mem::take(&mut x.back))
+        .collect();
     if !back.is_empty() {
         let t = run.g().nodes[key].reject_to[0].clone();
         if let Err(e) = rework(run, st, key, &t, back, false, None) {
@@ -436,7 +654,10 @@ fn finish_ok(run: &Run, st: &mut State, key: &str, routes: Vec<String>, summary:
         Ok(d) => d,
         Err(e) => return fail_node(st, key, &e),
     };
-    st.event("node.ok", json!({"node": key, "summary": summary, "routes": routes}));
+    st.event(
+        "node.ok",
+        json!({"node": key, "summary": summary, "routes": routes}),
+    );
     let n = &mut st.nodes[key];
     (n.ended, n.summary, n.routes, n.feedback) = (Some(now()), Some(summary), routes, None);
     sched::succeed(run.g(), st, key, d);
@@ -457,11 +678,18 @@ pub struct Done {
 
 impl Done {
     pub fn new(outcome: &str, summary: impl Into<String>) -> Self {
-        Done { outcome: outcome.into(), summary: summary.into(), ..Self::default() }
+        Done {
+            outcome: outcome.into(),
+            summary: summary.into(),
+            ..Self::default()
+        }
     }
 
     pub fn fatal(summary: impl Into<String>) -> Self {
-        Done { fatal: true, ..Self::new("fail", summary) }
+        Done {
+            fatal: true,
+            ..Self::new("fail", summary)
+        }
     }
 }
 
@@ -469,11 +697,26 @@ fn prove(st: &mut State, at: String, task: &str, proofs: Vec<(String, bool, By, 
     if proofs.is_empty() {
         return;
     }
-    let list: Vec<Value> = proofs.iter().map(|(id, ok, by, e)| json!({"id": id, "ok": ok, "by": by, "evidence": e})).collect();
-    st.event("accept.judged", json!({"at_node": at, "task": task, "results": list}));
+    let list: Vec<Value> = proofs
+        .iter()
+        .map(|(id, ok, by, e)| json!({"id": id, "ok": ok, "by": by, "evidence": e}))
+        .collect();
+    st.event(
+        "accept.judged",
+        json!({"at_node": at, "task": task, "results": list}),
+    );
     let m = st.accept.entry(at).or_default();
     for (id, ok, by, evidence) in proofs {
-        m.insert(id, Proof { ok, by, evidence, task: task.into(), at: now() });
+        m.insert(
+            id,
+            Proof {
+                ok,
+                by,
+                evidence,
+                task: task.into(),
+                at: now(),
+            },
+        );
     }
 }
 
@@ -485,10 +728,18 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
     }
     let brief = tail(&r.summary, 400);
     let t = &mut st.tasks[tid];
-    (t.open, t.ended, t.outcome, t.summary) = (false, Some(epoch()), Some(r.outcome.clone()), Some(brief.clone()));
+    (t.open, t.ended, t.outcome, t.summary) = (
+        false,
+        Some(epoch()),
+        Some(r.outcome.clone()),
+        Some(brief.clone()),
+    );
     let (key, item, kind) = (t.node.clone(), t.item.clone(), t.kind.clone());
     let (item, node) = (item.as_deref(), &run.g().nodes[&key]);
-    st.event("task.done", json!({"task": tid, "outcome": r.outcome, "summary": r.summary}));
+    st.event(
+        "task.done",
+        json!({"task": tid, "outcome": r.outcome, "summary": r.summary}),
+    );
     let at = item.map_or(key.clone(), |i| format!("{key}[{i}]"));
     prove(st, at, tid, std::mem::take(&mut r.proofs));
     if r.outcome != "fail" {
@@ -496,9 +747,28 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         work::keep(run, st, tid, node, &key, ctx)?;
     }
     if r.outcome == "human" {
-        let kind = if kind == "agent" { "question" } else { "attention" };
-        let why = if r.summary.is_empty() { "需要人处理".into() } else { r.summary };
-        hold(run, st, &key, item, kind, why, Wait { routes: r.routes, ..Wait::default() });
+        let kind = if kind == "agent" {
+            "question"
+        } else {
+            "attention"
+        };
+        let why = if r.summary.is_empty() {
+            "需要人处理".into()
+        } else {
+            r.summary
+        };
+        hold(
+            run,
+            st,
+            &key,
+            item,
+            kind,
+            why,
+            Wait {
+                routes: r.routes,
+                ..Wait::default()
+            },
+        );
         return Ok(());
     }
     if r.outcome == "fail" {
@@ -506,7 +776,10 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         slot.tries += 1;
         let n = slot.tries;
         if n <= node.retries && !r.fatal {
-            st.event("task.retry", json!({"task": tid, "tries": n, "error": r.summary}));
+            st.event(
+                "task.retry",
+                json!({"task": tid, "tries": n, "error": r.summary}),
+            );
             match item {
                 None => sched::reset(run.g(), st, &HashSet::from([key])),
                 Some(_) => st.slot(&key, item).status = Status::Pending,
@@ -516,27 +789,56 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         if node.on_fail.as_deref() == Some("rework") {
             r.outcome = "rework".into();
             if r.issues.is_empty() {
-                r.issues.push(Issue::new(format!("{}没通过", node.name), r.summary.clone()));
+                r.issues.push(Issue::new(
+                    format!("{}没通过", node.name),
+                    r.summary.clone(),
+                ));
             }
         }
     }
     if r.outcome == "rework" {
         if node.reject_to.is_empty() {
-            r = Done::fatal(format!("要求返工，但 {key} 没有配置 rejectTo：{}", r.summary));
+            r = Done::fatal(format!(
+                "要求返工，但 {key} 没有配置 rejectTo：{}",
+                r.summary
+            ));
         } else {
             if r.issues.is_empty() {
-                r.issues.push(Issue::new(if brief.is_empty() { "没有写原因".into() } else { brief }, ""));
+                r.issues.push(Issue::new(
+                    if brief.is_empty() {
+                        "没有写原因".into()
+                    } else {
+                        brief
+                    },
+                    "",
+                ));
             }
             if let Some(i) = item {
                 let slot = st.slot(&key, item);
                 slot.status = Status::Ok;
-                slot.back = r.issues.into_iter().map(|x| Issue { item: x.item.or(Some(i.into())), ..x }).collect();
+                slot.back = r
+                    .issues
+                    .into_iter()
+                    .map(|x| Issue {
+                        item: x.item.or(Some(i.into())),
+                        ..x
+                    })
+                    .collect();
                 settle_items(run, st, &key);
                 return Ok(());
             }
             let to = &node.reject_to;
-            let short = |x: &&String| r.target.as_ref().is_some_and(|t| *x == t || x.rsplit('/').next() == Some(t));
-            let by_issue = run.g().earliest(r.issues.iter().filter_map(|i| i.fix.as_ref()).filter(|f| to.contains(f)));
+            let short = |x: &&String| {
+                r.target
+                    .as_ref()
+                    .is_some_and(|t| *x == t || x.rsplit('/').next() == Some(t))
+            };
+            let by_issue = run.g().earliest(
+                r.issues
+                    .iter()
+                    .filter_map(|i| i.fix.as_ref())
+                    .filter(|f| to.contains(f)),
+            );
             let target = to.iter().find(short).or(by_issue).unwrap_or(&to[0]).clone();
             return rework(run, st, &key, &target, r.issues, false, None);
         }
@@ -577,7 +879,12 @@ struct Answer {
 }
 
 /// 逐条核对：一条都不能漏，每条都要有像样的证据。
-fn answers(want: &[&Criterion], given: Option<Value>, judge: bool, bad: &mut Vec<String>) -> Vec<(Criterion, Answer)> {
+fn answers(
+    want: &[&Criterion],
+    given: Option<Value>,
+    judge: bool,
+    bad: &mut Vec<String>,
+) -> Vec<(Criterion, Answer)> {
     let mut given = match given {
         Some(Value::Object(o)) => o,
         None if want.is_empty() => return vec![],
@@ -586,7 +893,9 @@ fn answers(want: &[&Criterion], given: Option<Value>, judge: bool, bad: &mut Vec
             return vec![];
         }
         Some(_) => {
-            bad.push("--accept 要是一个对象：{\"标准 id\": {\"ok\": true, \"evidence\": \"…\"}}".into());
+            bad.push(
+                "--accept 要是一个对象：{\"标准 id\": {\"ok\": true, \"evidence\": \"…\"}}".into(),
+            );
             return vec![];
         }
     };
@@ -599,7 +908,7 @@ fn answers(want: &[&Criterion], given: Option<Value>, judge: bool, bad: &mut Vec
         match serde_json::from_value::<Answer>(v) {
             Err(e) => bad.push(format!("标准 {} 的结论写法不对：{e}", c.id)),
             Ok(a) if a.evidence.trim().chars().count() < 6 || a.evidence.contains("<写证据") => {
-                bad.push(format!("标准 {}「{}」没有写证据：说清看了什么、跑了什么、结果是什么", c.id, c.text))
+                bad.push(format!("标准 {}「{}」没有写证据：说清看了什么、跑了什么、结果是什么", c.id, c.text));
             }
             Ok(a) if !a.ok && !judge => bad.push(format!(
                 "你自己判断「{}」还没达到：继续做到达到再交；做不到或标准本身有问题，用 --outcome human 问用户",
@@ -625,13 +934,18 @@ pub struct Submit {
 pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
     let st = run.state()?;
     let Some(t) = st.tasks.get(tid).filter(|t| t.kind == "agent") else {
-        return refuse(format!("没有任务 {tid}。用 {} 看现在该做什么", cmd(&["next", &run.path()])));
+        return refuse(format!(
+            "没有任务 {tid}。用 {} 看现在该做什么",
+            cmd(&["next", &run.path()])
+        ));
     };
     if st.status == Status::Stopped {
         return refuse("这次运行已被停止，不收卷");
     }
     if t.void {
-        return refuse(format!("任务 {tid} 已作废（上游被打回重做），这份结果不要了。停下即可"));
+        return refuse(format!(
+            "任务 {tid} 已作废（上游被打回重做），这份结果不要了。停下即可"
+        ));
     }
     if !t.open {
         return Ok(format!("ACCEPTED（{tid} 之前已经交过，不用再交）"));
@@ -648,7 +962,9 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
         "human" => {}
         "pass" | "rework" => {
             if !node.verdict && (s.outcome == "rework" || !s.issues.is_empty()) {
-                bad.push("这个节点不负责把关，不能要求返工；做不下去请用 --outcome human 问用户".into());
+                bad.push(
+                    "这个节点不负责把关，不能要求返工；做不下去请用 --outcome human 问用户".into(),
+                );
             }
             let labs = sched::labels(g, key);
             if s.routes.iter().any(|r| !labs.contains(r)) {
@@ -668,7 +984,8 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                 if !a.ok && a.items.is_empty() {
                     s.issues.push(one(None));
                 } else if !a.ok {
-                    s.issues.extend(a.items.iter().map(|i| one(Some(i.clone()))));
+                    s.issues
+                        .extend(a.items.iter().map(|i| one(Some(i.clone()))));
                 }
             }
             if s.outcome == "rework" && s.issues.is_empty() {
@@ -681,9 +998,13 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
             if bad.is_empty() && s.issues.is_empty() && item.is_none() {
                 let fresh: HashMap<&str, PathBuf> = work::paths(run, node, &ctx)?
                     .into_iter()
-                    .filter_map(
-                        |(o, _, mut f)| if f.len() == 1 && f[0].is_file() { Some((o.name.as_str(), f.remove(0))) } else { None },
-                    )
+                    .filter_map(|(o, _, mut f)| {
+                        if f.len() == 1 && f[0].is_file() {
+                            Some((o.name.as_str(), f.remove(0)))
+                        } else {
+                            None
+                        }
+                    })
                     .collect();
                 let read = |n: &str| match fresh.get(n) {
                     Some(p) => fs::read_to_string(p).ok(),
@@ -703,14 +1024,24 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                     bad.extend(failed.iter().map(|i| format!("{}\n{}", i.title, i.detail)));
                 }
             }
-            s.outcome = if s.issues.is_empty() { "pass" } else { "rework" }.into();
+            s.outcome = if s.issues.is_empty() {
+                "pass"
+            } else {
+                "rework"
+            }
+            .into();
         }
         _ => bad.push("--outcome 只能是 pass / rework / human".into()),
     }
     let r = run.tx(|st| {
         let t = &mut st.tasks[tid];
         if !t.open {
-            return Ok(Err(if t.void { "任务已作废，停下即可" } else { "ACCEPTED（已处理）" }.to_string()));
+            return Ok(Err(if t.void {
+                "任务已作废，停下即可"
+            } else {
+                "ACCEPTED（已处理）"
+            }
+            .to_string()));
         }
         if bad.is_empty() {
             let d = Done {
@@ -726,7 +1057,10 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
         }
         t.rejects += 1;
         let n = t.rejects;
-        st.event("submit.rejected", json!({"task": tid, "times": n, "problems": bad}));
+        st.event(
+            "submit.rejected",
+            json!({"task": tid, "times": n, "problems": bad}),
+        );
         if n < node.max_submits.unwrap_or(MAX_SUBMITS) {
             return Ok(Ok(false));
         }
@@ -738,27 +1072,55 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
             key,
             item,
             "question",
-            format!("{} 连续 {n} 次交卷没通过：{}", node.name, tail(&bad.join("；"), 600)),
+            format!(
+                "{} 连续 {n} 次交卷没通过：{}",
+                node.name,
+                tail(&bad.join("；"), 600)
+            ),
             Wait::default(),
         );
-        Ok(Err("STOPPED：交卷次数用完，已转给用户处理。停下，不要再改".into()))
+        Ok(Err(
+            "STOPPED：交卷次数用完，已转给用户处理。停下，不要再改".into()
+        ))
     })?;
     match r {
         Err(msg) => Ok(msg),
         Ok(false) => refuse(format!(
             "REJECTED，流程没有前进。改好下面的问题后重新交卷：\n{}",
-            bad.iter().map(|b| format!("- {b}")).collect::<Vec<_>>().join("\n")
+            bad.iter()
+                .map(|b| format!("- {b}"))
+                .collect::<Vec<_>>()
+                .join("\n")
         )),
         Ok(true) => {
             driver::spawn(run)?;
-            Ok("ACCEPTED。这个任务结束了，停下，最后只回复一行结论。".into())
+            Ok(accepted(run, node))
         }
+    }
+}
+
+/// 交卷通过之后怎么办，取决于交卷的是谁。认得出来就只说一种，免得它挑错。
+fn accepted(run: &Run, node: &Node) -> String {
+    let done = "ACCEPTED。这个任务结束了，不用再交。";
+    let stop = "停下，最后只回复一行结论，不要再运行 flowmap";
+    let go = format!("马上运行 {}", cmd(&["next", &run.path()]));
+    let worker = host::worker().map(|w| w && run.leader() != host::thread());
+    match worker {
+        _ if run.meta.agent_cmd.is_some() => format!("{done}\n{stop}。"),
+        Some(true) => format!("{done}\n{stop}。"),
+        Some(false) => format!("{done}\n{go}"),
+        None if node.inline => format!("{done}\n{go}"),
+        None => format!(
+            "{done}\n你收到的第一句话是「读 …/brief.md，照它做完并交卷」：{stop}。\n否则你是带着流程走的主会话：{go}"
+        ),
     }
 }
 
 fn check_writes(run: &Run, st: &State, tid: &str, node: &Node, ctx: &Value) -> Result<Vec<String>> {
     let f = run.task_dir(tid).join("before.json");
-    let Some(mut ok) = allowed(node, ctx)?.filter(|_| f.is_file()) else { return Ok(vec![]) };
+    let Some(mut ok) = allowed(node, ctx)?.filter(|_| f.is_file()) else {
+        return Ok(vec![]);
+    };
     let (own, since) = (ok.clone(), st.tasks[tid].issued);
     for (other, t) in &st.tasks {
         // 同一时间段里别的任务也可能在写，它们允许写的不算在我头上
@@ -768,7 +1130,10 @@ fn check_writes(run: &Run, st: &State, tid: &str, node: &Node, ctx: &Value) -> R
         let n = &run.g().nodes[&t.node];
         match n.kind.as_str() {
             "script" => return Ok(vec![]), // 有脚本同时在跑，分不清是谁改的，不冤枉人
-            "agent" => match allowed(n, &ctx_of(run, n, item_value(run, &t.node, t.item.as_deref())?)?)? {
+            "agent" => match allowed(
+                n,
+                &ctx_of(run, n, item_value(run, &t.node, t.item.as_deref())?)?,
+            )? {
                 None => return Ok(vec![]),
                 Some(a) => ok.extend(a),
             },
@@ -776,18 +1141,35 @@ fn check_writes(run: &Run, st: &State, tid: &str, node: &Node, ctx: &Value) -> R
         }
     }
     let old: work::Snap = serde_json::from_str(&fs::read_to_string(f)?)?;
-    let over: Vec<String> = work::changed(run.work(), &old).into_iter().filter(|x| !work::hit(x, &ok)).take(10).collect();
+    let over: Vec<String> = work::changed(run.work(), &old)
+        .into_iter()
+        .filter(|x| !work::hit(x, &ok))
+        .take(10)
+        .collect();
     if over.is_empty() {
         return Ok(vec![]);
     }
-    let can = if own.is_empty() { "这一步不能改任何文件".into() } else { format!("只能改 {}", own.join("、")) };
-    Ok(vec![format!("改了不该改的文件：{}（{can}）。请还原", over.join("、"))])
+    let can = if own.is_empty() {
+        "这一步不能改任何文件".into()
+    } else {
+        format!("只能改 {}", own.join("、"))
+    };
+    Ok(vec![format!(
+        "改了不该改的文件：{}（{can}）。请还原",
+        over.join("、")
+    )])
 }
 
 type Proofs = Vec<(String, bool, By, String)>;
 
 /// 引擎亲自跑写了 `run` 的标准。返回 (每条的结果, 没通过的)。
-pub fn run_checks(run: &Run, tid: &str, node: &Node, ctx: &Value, env: HashMap<String, String>) -> Result<(Proofs, Vec<Issue>)> {
+pub fn run_checks(
+    run: &Run,
+    tid: &str,
+    node: &Node,
+    ctx: &Value,
+    env: HashMap<String, String>,
+) -> Result<(Proofs, Vec<Issue>)> {
     let (mut proofs, mut failed) = (vec![], vec![]);
     let mut env = env;
     env.extend([
@@ -799,21 +1181,47 @@ pub fn run_checks(run: &Run, tid: &str, node: &Node, ctx: &Value, env: HashMap<S
         env.insert(input_var(k), text(v));
     }
     if let Some(i) = ctx.get("item") {
-        env.extend([("FLOWMAP_ITEM_KEY".into(), text(&i["key"])), ("FLOWMAP_ITEM".into(), i.to_string())]);
+        env.extend([
+            ("FLOWMAP_ITEM_KEY".into(), text(&i["key"])),
+            ("FLOWMAP_ITEM".into(), i.to_string()),
+        ]);
     }
     for c in node.by(By::Check) {
-        let log = run.dir.join("logs").join(format!("{}.{}.log", task_slug(tid), slug(&c.id)));
-        let argv = ["bash".into(), "-c".into(), c.run.clone().unwrap_or_default()];
-        let (rc, out) = work::exec(&argv, run.work(), &env, None, c.timeout.unwrap_or(300.0), &log, |_| Ok(()))?;
+        let log = run
+            .dir
+            .join("logs")
+            .join(format!("{}.{}.log", task_slug(tid), slug(&c.id)));
+        let argv = [
+            "bash".into(),
+            "-c".into(),
+            c.run.clone().unwrap_or_default(),
+        ];
+        let (rc, out) = work::exec(
+            &argv,
+            run.work(),
+            &env,
+            None,
+            c.timeout.unwrap_or(300.0),
+            &log,
+            |_| Ok(()),
+        )?;
         let how = match rc {
             Some(n) => format!("退出码 {n}"),
             None => "超时".into(),
         };
-        proofs.push((c.id.clone(), rc == Some(0), By::Check, format!("`{}` {how}", tail(c.run.as_deref().unwrap_or(""), 160))));
+        proofs.push((
+            c.id.clone(),
+            rc == Some(0),
+            By::Check,
+            format!("`{}` {how}", tail(c.run.as_deref().unwrap_or(""), 160)),
+        ));
         if rc != Some(0) {
             failed.push(Issue {
                 title: format!("没达到：{}", c.text),
-                detail: format!("`{}` {how}：\n{}", c.run.as_deref().unwrap_or(""), tail(&out, 1500)),
+                detail: match tail(&out, 1500).trim() {
+                    "" => format!("`{}` {how}", c.run.as_deref().unwrap_or("")),
+                    said => format!("`{}` {how}：\n{said}", c.run.as_deref().unwrap_or("")),
+                },
                 item: None,
                 criterion: Some(c.id.clone()),
                 fix: c.fix.clone(),
@@ -824,7 +1232,16 @@ pub fn run_checks(run: &Run, tid: &str, node: &Node, ctx: &Value, env: HashMap<S
 }
 
 pub fn input_var(k: &str) -> String {
-    let k: String = k.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    let k: String = k
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
     format!("FLOWMAP_INPUT_{k}")
 }
 
@@ -841,14 +1258,22 @@ pub struct Decision<'a> {
     pub target: Option<String>,
 }
 
-pub fn decide(run: &Run, code: &str, d: Decision) -> Result<String> {
+/// 只记下决定，不往下推进：hook 在宿主的沙箱外面运行，流程里的脚本不该从那里跑起来。
+pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
     let g = run.g();
     let name = run.tx(|st| {
         let Some(w) = st.waits.get(code).cloned() else {
             return refuse(format!("没有等待中的决定 {code}（可能已经处理过）"));
         };
         if !w.actions.iter().any(|a| a == d.action) {
-            return refuse(format!("这里只能 {}", w.actions.iter().map(|a| word(a)).collect::<Vec<_>>().join(" / ")));
+            return refuse(format!(
+                "这里只能 {}",
+                w.actions
+                    .iter()
+                    .map(|a| word(a))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            ));
         }
         let (key, item, node) = (w.node.as_str(), w.item.as_deref(), &g.nodes[&w.node]);
         let said = d.text.trim();
@@ -861,11 +1286,21 @@ pub fn decide(run: &Run, code: &str, d: Decision) -> Result<String> {
             sched::route(g, key, &routes, &|n| work::read_artifact(run, st, n))?;
         }
         st.waits.shift_remove(code);
-        st.event("human.decided", json!({"node": key, "item": item, "action": d.action, "text": said, "via": d.via}));
+        st.event(
+            "human.decided",
+            json!({"node": key, "item": item, "action": d.action, "text": said, "via": d.via}),
+        );
         match d.action {
             "approve" => {
-                let note = if said.is_empty() { "用户批准".to_string() } else { format!("用户批准：{said}") };
-                let own: Proofs = node.by(By::Human).map(|c| (c.id.clone(), true, By::Human, note.clone())).collect();
+                let note = if said.is_empty() {
+                    "用户批准".to_string()
+                } else {
+                    format!("用户批准：{said}")
+                };
+                let own: Proofs = node
+                    .by(By::Human)
+                    .map(|c| (c.id.clone(), true, By::Human, note.clone()))
+                    .collect();
                 prove(st, key.into(), code, own);
                 if item.is_none() {
                     finish_ok(run, st, key, routes, note);
@@ -877,22 +1312,48 @@ pub fn decide(run: &Run, code: &str, d: Decision) -> Result<String> {
                 }
             }
             "reject" => {
-                let t =
-                    d.target.as_ref().and_then(|t| node.reject_to.iter().find(|x| *x == t || x.rsplit('/').next() == Some(t)));
-                let t = t.or(g.earliest(node.reject_to.iter())).unwrap_or(&node.reject_to[0]).clone();
-                rework(run, st, key, &t, vec![Issue::new(said, "")], true, Some("用户打回"))?;
+                let t = d.target.as_ref().and_then(|t| {
+                    node.reject_to
+                        .iter()
+                        .find(|x| *x == t || x.rsplit('/').next() == Some(t))
+                });
+                let t = t
+                    .or(g.earliest(node.reject_to.iter()))
+                    .unwrap_or(&node.reject_to[0])
+                    .clone();
+                rework(
+                    run,
+                    st,
+                    key,
+                    &t,
+                    vec![Issue::new(said, "")],
+                    true,
+                    Some("用户打回"),
+                )?;
             }
             "continue" => {
                 let mut v = w.issues.clone();
                 if !said.is_empty() {
                     v.push(Issue::new("用户补充", said));
                 }
-                rework(run, st, key, w.target.as_deref().unwrap_or_default(), v, true, None)?;
+                rework(
+                    run,
+                    st,
+                    key,
+                    w.target.as_deref().unwrap_or_default(),
+                    v,
+                    true,
+                    None,
+                )?;
             }
             "answer" | "retry" => {
                 let s = st.slot(key, item);
                 if !said.is_empty() {
-                    s.answer = Some(s.answer.take().map_or(said.into(), |a| format!("{a}\n\n{said}")));
+                    s.answer = Some(
+                        s.answer
+                            .take()
+                            .map_or(said.into(), |a| format!("{a}\n\n{said}")),
+                    );
                 }
                 s.tries = 0;
                 if item.is_none() {
@@ -903,7 +1364,11 @@ pub fn decide(run: &Run, code: &str, d: Decision) -> Result<String> {
                 }
             }
             _ => {
-                let why = if said.is_empty() { "用户终止".into() } else { format!("用户终止：{said}") };
+                let why = if said.is_empty() {
+                    "用户终止".into()
+                } else {
+                    format!("用户终止：{said}")
+                };
                 if item.is_none() {
                     fail(st, key, why);
                 } else {
@@ -916,7 +1381,6 @@ pub fn decide(run: &Run, code: &str, d: Decision) -> Result<String> {
         st.status = Status::Running;
         Ok(node.name.clone())
     })?;
-    driver::spawn(run)?;
     Ok(format!("已记录：{name} → {}", word(d.action)))
 }
 
@@ -936,7 +1400,12 @@ pub fn retry(run: &Run, key: &str) -> Result<String> {
         sched::reset(g, st, &keys);
         for k in &keys {
             let n = &mut st.nodes[k];
-            *n = Slot { reworks: n.reworks, feedback: n.feedback.take(), answer: n.answer.take(), ..Slot::default() };
+            *n = Slot {
+                reworks: n.reworks,
+                feedback: n.feedback.take(),
+                answer: n.answer.take(),
+                ..Slot::default()
+            };
         }
         (st.status, st.engine_error) = (Status::Running, None);
         st.event("run.retry", json!({"node": key}));
@@ -950,8 +1419,12 @@ pub fn stop(run: &Run) -> Result<String> {
     run.tx(|st| {
         st.status = Status::Stopped;
         let own = run.meta.agent_cmd.is_some();
-        let live: Vec<String> =
-            st.tasks.iter().filter(|(_, t)| t.open && (t.kind != "agent" || own)).map(|(k, _)| k.clone()).collect();
+        let live: Vec<String> = st
+            .tasks
+            .iter()
+            .filter(|(_, t)| t.open && (t.kind != "agent" || own))
+            .map(|(k, _)| k.clone())
+            .collect();
         for tid in live {
             interrupt(run, st, &tid);
             st.event("task.killed", json!({"task": tid}));
@@ -993,17 +1466,37 @@ pub fn resume(run: &Run) -> Result<String> {
 
 pub fn result(run: &Run, st: &State) -> Value {
     let g = run.g();
-    let names: Vec<&String> =
-        if g.top.outputs.is_empty() { st.artifacts.keys().collect() } else { g.top.outputs.iter().collect() };
-    let outs: Map<String, Value> =
-        names.iter().filter_map(|n| Some(((*n).clone(), json!(run.work().join(&st.artifacts.get(*n)?.path))))).collect();
-    let failed: Map<String, Value> =
-        st.nodes.iter().filter(|(_, n)| n.status == Status::Failed).map(|(k, n)| (k.clone(), json!(n.error))).collect();
+    let names: Vec<&String> = if g.top.outputs.is_empty() {
+        st.artifacts.keys().collect()
+    } else {
+        g.top.outputs.iter().collect()
+    };
+    let outs: Map<String, Value> = names
+        .iter()
+        .filter_map(|n| {
+            Some((
+                (*n).clone(),
+                json!(run.work().join(&st.artifacts.get(*n)?.path)),
+            ))
+        })
+        .collect();
+    let failed: Map<String, Value> = st
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.status == Status::Failed)
+        .map(|(k, n)| (k.clone(), json!(n.error)))
+        .collect();
     json!({"run": run.id(), "status": st.status, "outputs": outs, "failed": failed, "accept": st.accept})
 }
 
-pub const WORDS: &[(&str, &str)] =
-    &[("approve", "批准"), ("reject", "打回"), ("continue", "继续"), ("answer", "答复"), ("retry", "重试"), ("stop", "终止")];
+pub const WORDS: &[(&str, &str)] = &[
+    ("approve", "批准"),
+    ("reject", "打回"),
+    ("continue", "继续"),
+    ("answer", "答复"),
+    ("retry", "重试"),
+    ("stop", "终止"),
+];
 
 pub fn word(a: &str) -> &str {
     WORDS.iter().find(|(k, _)| *k == a).map_or(a, |(_, w)| w)

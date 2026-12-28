@@ -1,0 +1,386 @@
+//! 把技能说明和 hook 装进 Agent。可以重复运行；只动自己的那几条，别的配置原样留着。
+
+use crate::engine::quote;
+use crate::error::{Error, Result, refuse};
+use crate::store::{dump, write};
+use clap::ValueEnum;
+use regex::Regex;
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+const SKILL: &str = include_str!("text/SKILL.md");
+static OURS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"flowmap['"]?\s+(hook\s+\w+|statusline)\b"#).unwrap());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Cursor,
+    /// 其他认 .agents/skills 的 Agent（Kimi Code、OpenCode、Gemini CLI 等）：只装技能说明
+    Other,
+}
+
+pub const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Other];
+
+impl Agent {
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude Code",
+            Agent::Codex => "Codex",
+            Agent::Cursor => "Cursor",
+            Agent::Other => "其他（.agents/skills）",
+        }
+    }
+}
+
+/// 装到哪：一个项目，或者这台机器上的所有项目。
+#[derive(Clone, Debug)]
+pub enum Scope {
+    Project(PathBuf),
+    Global,
+}
+
+impl Scope {
+    pub fn project() -> Result<Scope> {
+        let cwd = std::env::current_dir()?;
+        let root = cwd.ancestors().find(|p| p.join(".git").exists());
+        Ok(Scope::Project(root.unwrap_or(&cwd).into()))
+    }
+
+    fn word(&self) -> &'static str {
+        match self {
+            Scope::Project(_) => "工作区",
+            Scope::Global => "全局",
+        }
+    }
+}
+
+fn user_dir(var: &str, default: &str) -> Result<PathBuf> {
+    if let Some(d) = std::env::var_os(var).filter(|d| !d.is_empty()) {
+        return Ok(d.into());
+    }
+    match std::env::var_os("HOME") {
+        Some(h) => Ok(PathBuf::from(h).join(default)),
+        None => refuse("没有 HOME 环境变量，不知道全局配置在哪"),
+    }
+}
+
+fn skill_file(a: Agent, s: &Scope) -> Result<PathBuf> {
+    let base = match (a, s) {
+        (Agent::Claude, Scope::Project(p)) => p.join(".claude"),
+        (Agent::Claude, Scope::Global) => user_dir("CLAUDE_CONFIG_DIR", ".claude")?,
+        (_, Scope::Project(p)) => p.join(".agents"),
+        (_, Scope::Global) => user_dir("", ".agents")?,
+    };
+    Ok(base.join("skills/agent-flowmap/SKILL.md"))
+}
+
+fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
+    let (var, dir, file) = match a {
+        Agent::Claude => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
+        Agent::Codex => ("CODEX_HOME", ".codex", "hooks.json"),
+        Agent::Cursor => ("", ".cursor", "hooks.json"),
+        Agent::Other => return Ok(None),
+    };
+    Ok(Some(match s {
+        Scope::Project(p) => p.join(dir).join(file),
+        Scope::Global => user_dir(var, dir)?.join(file),
+    }))
+}
+
+/// 配置里怎么写这个命令。装进工作区的会提交给同事，所以 PATH 里找得到时只写名字，
+/// 对方没装 flowmap 时也不能报错。
+fn call(args: &str) -> Result<String> {
+    let me = std::env::current_exe()?.canonicalize()?;
+    let on_path = std::env::var_os("PATH").is_some_and(|p| {
+        std::env::split_paths(&p)
+            .map(|d| d.join("flowmap"))
+            .find(|f| f.is_file())
+            .and_then(|f| f.canonicalize().ok())
+            .is_some_and(|f| f == me)
+    });
+    let bin = if on_path {
+        "flowmap".into()
+    } else {
+        quote(&me.display().to_string())
+    };
+    Ok(format!(
+        "command -v {bin} >/dev/null 2>&1 && {bin} {args} || true"
+    ))
+}
+
+/// 事件名 → 配置项。
+fn hooks(a: Agent) -> Result<Vec<(&'static str, Value)>> {
+    if a == Agent::Cursor {
+        let one = |kind: &str| {
+            Ok::<_, Error>(json!({"command": call(&format!("hook {kind}"))?, "timeout": 20}))
+        };
+        let mut stop = one("stop")?;
+        stop["loop_limit"] = Value::Null;
+        return Ok(vec![
+            ("stop", stop),
+            ("beforeSubmitPrompt", one("prompt")?),
+            ("preToolUse", one("pretool")?),
+            ("postToolUse", one("progress")?),
+        ]);
+    }
+    let one = |kind: &str, on: &str| {
+        let mut v = json!({"hooks": [{"type": "command", "command": call(&format!("hook {kind}"))?, "timeout": 20}]});
+        if !on.is_empty() {
+            v["matcher"] = json!(on);
+        }
+        Ok::<_, Error>(v)
+    };
+    let edits = if a == Agent::Codex {
+        "Bash|apply_patch"
+    } else {
+        "Bash|Edit|Write|NotebookEdit"
+    };
+    Ok(vec![
+        ("Stop", one("stop", "")?),
+        ("UserPromptSubmit", one("prompt", "")?),
+        ("PreToolUse", one("pretool", edits)?),
+        ("PostToolUse", one("progress", "Bash")?),
+        ("SessionStart", one("session", "compact|resume")?),
+    ])
+}
+
+fn read(f: &Path) -> Result<Map<String, Value>> {
+    let Ok(t) = std::fs::read_to_string(f) else {
+        return Ok(Map::new());
+    };
+    if t.trim().is_empty() {
+        return Ok(Map::new());
+    }
+    match serde_json::from_str(&t) {
+        Ok(Value::Object(o)) => Ok(o),
+        _ => refuse(format!(
+            "{} 不是一个合法的 JSON 对象，没有动它。先把它改对再装",
+            f.display()
+        )),
+    }
+}
+
+fn ours(v: &Value) -> bool {
+    OURS.is_match(&v.to_string().replace("\\\"", "\""))
+}
+
+/// 去掉以前装的，不管是哪个版本、写在哪个事件下面。
+fn strip(o: &mut Map<String, Value>) {
+    if o.get("statusLine").is_some_and(ours) {
+        o.shift_remove("statusLine");
+    }
+    let Some(Value::Object(h)) = o.get_mut("hooks") else {
+        return;
+    };
+    for v in h.values_mut().filter_map(Value::as_array_mut) {
+        for g in v.iter_mut() {
+            if let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) {
+                let n = list.len();
+                list.retain(|x| !ours(x));
+                if list.is_empty() && n > 0 {
+                    *g = Value::Null;
+                }
+            } else if ours(g) {
+                *g = Value::Null;
+            }
+        }
+        v.retain(|g| !g.is_null());
+    }
+    h.retain(|_, v| v != &json!([]));
+    if h.is_empty() {
+        o.shift_remove("hooks");
+    }
+}
+
+/// 软链接要写到它指向的文件，不能把链接本身换掉（很多人把配置放在 dotfiles 仓库里）。
+fn save(f: &Path, text: &str) -> Result<bool> {
+    let f = f.canonicalize().unwrap_or(f.into());
+    if std::fs::read_to_string(&f).is_ok_and(|x| x == text) {
+        return Ok(false);
+    }
+    write(&f, text)?;
+    Ok(true)
+}
+
+fn has_hooks(a: Agent, s: &Scope) -> Result<bool> {
+    Ok(match hook_file(a, s)? {
+        Some(f) => read(&f)?.get("hooks").is_some_and(ours),
+        None => false,
+    })
+}
+
+fn other(s: &Scope) -> Result<Scope> {
+    match s {
+        Scope::Project(_) => Ok(Scope::Global),
+        Scope::Global => Scope::project(),
+    }
+}
+
+pub struct Options {
+    pub hooks: bool,
+    pub statusline: bool,
+    /// 另一处已经装了也照装
+    pub force: bool,
+}
+
+/// 没点名装给谁时：这台机器上有配置目录的都装。
+pub fn present() -> Vec<Agent> {
+    let has = |a: Agent| {
+        hook_file(a, &Scope::Global)
+            .ok()
+            .flatten()
+            .and_then(|f| f.parent().map(Path::is_dir))
+            .unwrap_or(false)
+    };
+    let mut v: Vec<Agent> = ALL.into_iter().filter(|a| has(*a)).collect();
+    if v.is_empty() {
+        v.push(Agent::Other);
+    }
+    v
+}
+
+pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
+    let mut l = vec![];
+    let line = |new: bool, what: &str, f: &Path| {
+        format!(
+            "  {} {what}：{}",
+            if new { "✓ 装好" } else { "· 已是最新" },
+            f.display()
+        )
+    };
+    for &a in agents {
+        l.push(format!("{}（{}）", a.name(), s.word()));
+        let f = skill_file(a, s)?;
+        l.push(line(save(&f, SKILL)?, "技能说明", &f));
+        let Some(f) = hook_file(a, s)?.filter(|_| o.hooks) else {
+            continue;
+        };
+        if !o.force && has_hooks(a, &other(s)?)? {
+            l.push(format!(
+                "  – hook 已经装在{}，这里不再装一份（非要装加 --force）",
+                other(s)?.word()
+            ));
+            continue;
+        }
+        let mut c = read(&f)?;
+        let line_before = c.get("statusLine").cloned();
+        strip(&mut c);
+        if a == Agent::Cursor {
+            c.entry("version").or_insert(json!(1));
+        }
+        let Some(h) = c
+            .entry("hooks")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return refuse(format!("{} 的 hooks 不是一个对象，没有动它", f.display()));
+        };
+        for (event, v) in hooks(a)? {
+            match h.entry(event).or_insert_with(|| json!([])) {
+                Value::Array(x) => x.push(v),
+                _ => return refuse(format!("{} 的 {event} 不是列表，没有动它", f.display())),
+            }
+        }
+        let mut note = None;
+        if a == Agent::Claude {
+            let had = line_before.as_ref().is_some_and(ours);
+            if (o.statusline || had) && !c.contains_key("statusLine") {
+                c.insert(
+                    "statusLine".into(),
+                    json!({"type": "command", "command": call("statusline")?, "refreshInterval": 5}),
+                );
+            } else if o.statusline {
+                note = Some(
+                    "  – 你已经有自己的状态栏，没有替换。想合在一起：在你的脚本里调用 flowmap statusline",
+                );
+            }
+        }
+        l.push(line(save(&f, &(dump(&c) + "\n"))?, "hook", &f));
+        l.extend(note.map(String::from));
+        if a == Agent::Codex {
+            l.push("  ! 还差一步，不做的话 hook 不会运行，Codex 也不会提示：在 Codex 里信任这个项目，再输入 /hooks 逐条信任".into());
+        }
+    }
+    Ok(l.join("\n"))
+}
+
+pub fn uninstall(agents: &[Agent], s: &Scope) -> Result<String> {
+    let mut l = vec![];
+    for &a in agents {
+        l.push(format!("{}（{}）", a.name(), s.word()));
+        // .agents/skills 是几家共用的，点名卸了谁就一起没了，写清楚
+        let f = skill_file(a, s)?;
+        if let Some(d) = f.parent().filter(|_| f.is_file()) {
+            std::fs::remove_file(&f)?;
+            let _ = std::fs::remove_dir(d); // 里面还有别的文件就留着
+            l.push(format!("  ✓ 删掉技能说明：{}", f.display()));
+        }
+        if let Some(f) = hook_file(a, s)?.filter(|f| f.is_file()) {
+            let mut c = read(&f)?;
+            let old = c.clone();
+            strip(&mut c);
+            if c == old {
+                continue;
+            }
+            if c.keys().all(|k| k == "version") {
+                std::fs::remove_file(&f)?;
+            } else {
+                save(&f, &(dump(&c) + "\n"))?;
+            }
+            l.push(format!("  ✓ 去掉 hook：{}", f.display()));
+        }
+    }
+    Ok(l.join("\n"))
+}
+
+/// 装成什么样了，有没有问题。返回 (说明, 有没有问题)。
+pub fn doctor() -> Result<(String, bool)> {
+    let me = std::env::current_exe()?;
+    let mut l = vec![
+        format!("flowmap {}（{}）", env!("CARGO_PKG_VERSION"), me.display()),
+        String::new(),
+    ];
+    let scopes = [Scope::project()?, Scope::Global];
+    let mut bad = false;
+    for a in ALL {
+        let mut hooked = 0;
+        let mut skill = false;
+        let mut v = vec![];
+        for s in &scopes {
+            let old = std::fs::read_to_string(skill_file(a, s)?).ok();
+            let h = has_hooks(a, s)?;
+            hooked += usize::from(h);
+            skill |= old.is_some();
+            let t = match &old {
+                None => "没装",
+                Some(x) if x == SKILL => "已装",
+                Some(_) => {
+                    bad = true;
+                    "旧版，重新 install 一次"
+                }
+            };
+            let h = match (a, h) {
+                (Agent::Other, _) => "这类 Agent 不装",
+                (_, true) => "已装",
+                _ => "没装",
+            };
+            v.push(format!("  {}：技能说明 {t}，hook {h}", s.word()));
+        }
+        l.push(a.name().into());
+        l.extend(v);
+        if hooked > 1 {
+            l.push("  ! hook 装了两份。不会出错，但没有必要：用 uninstall 去掉一处".into());
+        }
+        if hooked > 0 && !skill {
+            bad = true;
+            l.push("  ! 有 hook 但没有技能说明，Agent 不知道怎么开始".into());
+        }
+        if a == Agent::Codex && hooked > 0 {
+            l.push("  ! 这里看不出 Codex 有没有批准这些 hook（项目要先被信任，hook 也要逐条信任）：在 Codex 里用 /hooks 确认".into());
+        }
+    }
+    Ok((l.join("\n"), bad))
+}

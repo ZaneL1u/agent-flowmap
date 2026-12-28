@@ -10,12 +10,12 @@ export type Schema = Record<string, unknown>
  * - `by`：`self` 执行者举证 · `review` 独立评审 · `human` 用户
  * - `fix`：没达到时回到哪一步改（只用于环节和整条流程；里面只有一个会改东西的 Agent 步骤时可以省）
  */
-export type Criterion =
-  | string
-  | { id?: string; text: string; run: string; timeout?: number; fix?: string }
-  | { id?: string; text: string; by?: 'self' | 'review' | 'human'; fix?: string }
+export type Criterion
+  = | string
+    | { id?: string, text: string, run: string, timeout?: number, fix?: string }
+    | { id?: string, text: string, by?: 'self' | 'review' | 'human', fix?: string }
 
-export interface Output { name: string; path: string; required?: boolean; schema?: Schema; desc?: string; allowOld?: boolean }
+export interface Output { name: string, path: string, required?: boolean, schema?: Schema, desc?: string, allowOld?: boolean }
 
 interface Common {
   id: string
@@ -30,7 +30,7 @@ interface Common {
   maxReworks?: number
   outputs?: Output[]
   /** 按清单逐项展开，如 `plan#/pages` 或 `inputs#/repos` */
-  forEach?: { items: string; parallel?: number }
+  forEach?: { items: string, parallel?: number }
   accept?: Criterion[]
 }
 
@@ -49,7 +49,7 @@ export interface Script extends Common {
 
 export interface Http extends Common {
   type: 'http'
-  request: { url: string; method?: string; headers?: Record<string, string>; body?: unknown }
+  request: { url: string, method?: string, headers?: Record<string, string>, body?: unknown }
   expect?: number[]
   secrets?: string[]
   onFail?: 'fail' | 'rework'
@@ -67,7 +67,7 @@ export interface Agent extends Common {
   /** 只能改这些路径 */
   writes?: string[]
   readOnly?: boolean
-  tools?: { name: string; use: string; desc?: string }[]
+  tools?: { name: string, use: string, desc?: string }[]
   /** 把关节点：逐条验收别人的成果，没达到就打回 rejectTo */
   verdict?: boolean
   maxSubmits?: number
@@ -76,7 +76,7 @@ export interface Agent extends Common {
   inline?: boolean
 }
 
-export interface Human extends Common { type: 'human'; ask?: string; show?: string[]; notify?: boolean }
+export interface Human extends Common { type: 'human', ask?: string, show?: string[], notify?: boolean }
 
 export interface Stage {
   type: 'stage'
@@ -95,8 +95,8 @@ export interface Stage {
 
 export type Node = Script | Http | Agent | Human | Stage
 
-export type When = { route: string[] } | { artifact: string; pointer: string; equals: unknown }
-export type Edge = string | { from: string; to: string; when?: When; default?: boolean; label?: string }
+export type When = { route: string[] } | { artifact: string, pointer: string, equals: unknown }
+export type Edge = string | { from: string, to: string, when?: When, default?: boolean, label?: string }
 
 export interface FlowMap {
   format: typeof FORMAT

@@ -1,18 +1,18 @@
 //! 一次运行的落盘：冻结的图、状态快照、只追加的事件流水、任务书、产物存档。
 
-use crate::error::{refuse, Error, Result};
+use crate::error::{Error, Result, refuse};
 use crate::spec::{By, Graph};
 use indexmap::IndexMap;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const DIR: &str = ".flowmap";
 
@@ -61,7 +61,11 @@ pub struct Issue {
 
 impl Issue {
     pub fn new(title: impl Into<String>, detail: impl Into<String>) -> Self {
-        Issue { title: title.into(), detail: detail.into(), ..Self::default() }
+        Issue {
+            title: title.into(),
+            detail: detail.into(),
+            ..Self::default()
+        }
     }
 
     pub fn line(&self) -> String {
@@ -217,7 +221,11 @@ impl State {
     pub fn slot(&mut self, key: &str, item: Option<&str>) -> &mut Slot {
         let n = &mut self.nodes[key];
         match item {
-            Some(i) => n.items.as_mut().and_then(|m| m.get_mut(i)).expect("逐项状态存在"),
+            Some(i) => n
+                .items
+                .as_mut()
+                .and_then(|m| m.get_mut(i))
+                .expect("逐项状态存在"),
             None => n,
         }
     }
@@ -225,7 +233,10 @@ impl State {
     pub fn event(&mut self, name: &str, data: Value) {
         let mut o = Map::from_iter([("at".into(), json!(now())), ("event".into(), json!(name))]);
         if let Value::Object(d) = data {
-            o.extend(d.into_iter().filter(|(_, v)| !(v.is_null() || v == "" || v == &json!([]))));
+            o.extend(
+                d.into_iter()
+                    .filter(|(_, v)| !(v.is_null() || v == "" || v == &json!([]))),
+            );
         }
         self.ev.push(Value::Object(o));
     }
@@ -247,15 +258,22 @@ pub struct Meta {
 }
 
 pub fn now() -> String {
-    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string()
+    jiff::ZonedDateTime::now()
+        .strftime("%Y-%m-%dT%H:%M:%S%z")
+        .to_string()
 }
 
 pub fn epoch() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 pub fn sha(b: &[u8]) -> String {
-    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 static ODD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w.\-]+").unwrap());
@@ -278,7 +296,11 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".tmp-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let tmp = dir.join(format!(
+        ".tmp-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
     fs::write(&tmp, text)?;
     fs::rename(&tmp, path)?;
     Ok(())
@@ -298,7 +320,7 @@ pub fn lock(path: &Path, wait: bool) -> Result<Option<File>> {
         }
         let e = std::io::Error::last_os_error();
         match e.raw_os_error() {
-            Some(libc::EINTR) => continue,
+            Some(libc::EINTR) => {}
             Some(libc::EWOULDBLOCK) if !wait => return Ok(None),
             _ => return Err(e.into()),
         }
@@ -312,10 +334,16 @@ pub struct Run {
 
 impl Run {
     pub fn open(d: &Path) -> Result<Run> {
-        let dir = d.canonicalize().map_err(|_| Error::Refused(format!("没有这次运行：{}", d.display())))?;
-        let text = fs::read_to_string(dir.join("run.json"))
-            .map_err(|_| Error::Refused(format!("{} 不是一次运行（没有 run.json）", dir.display())))?;
-        Ok(Run { meta: serde_json::from_str(&text)?, dir })
+        let dir = d
+            .canonicalize()
+            .map_err(|_| Error::Refused(format!("没有这次运行：{}", d.display())))?;
+        let text = fs::read_to_string(dir.join("run.json")).map_err(|_| {
+            Error::Refused(format!("{} 不是一次运行（没有 run.json）", dir.display()))
+        })?;
+        Ok(Run {
+            meta: serde_json::from_str(&text)?,
+            dir,
+        })
     }
 
     pub fn create(d: &Path, meta: &Meta, st: &State) -> Result<Run> {
@@ -335,7 +363,34 @@ impl Run {
     }
 
     pub fn id(&self) -> String {
-        self.dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        self.dir
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// 归哪个会话管：最近一次运行 `start` 或 `next` 的那个。换了会话接着做，hook 也跟着换过去。
+    pub fn session(&self) -> Option<String> {
+        fs::read_to_string(self.dir.join("session"))
+            .ok()
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.meta.session.clone())
+    }
+
+    /// 带着流程走的那个 Agent。子 Agent 也可以自己开一条流程带着走，所以不能只看是不是子 Agent。
+    pub fn leader(&self) -> Option<String> {
+        fs::read_to_string(self.dir.join("leader")).ok()
+    }
+
+    pub fn lead(&self, thread: &str) -> Result<()> {
+        write(&self.dir.join("leader"), thread)
+    }
+
+    pub fn bind(&self, session: &str) -> Result<()> {
+        if self.session().as_deref() == Some(session) {
+            return Ok(());
+        }
+        write(&self.dir.join("session"), session)
     }
 
     pub fn path(&self) -> String {
@@ -343,7 +398,9 @@ impl Run {
     }
 
     pub fn state(&self) -> Result<State> {
-        Ok(serde_json::from_str(&fs::read_to_string(self.dir.join("state.json"))?)?)
+        Ok(serde_json::from_str(&fs::read_to_string(
+            self.dir.join("state.json"),
+        )?)?)
     }
 
     /// 独占修改状态。`f` 返回错误则一个字都不写。
@@ -354,8 +411,16 @@ impl Run {
         let ev = std::mem::take(&mut st.ev);
         if !ev.is_empty() {
             st.seq += ev.len() as u64;
-            let mut file = OpenOptions::new().create(true).append(true).open(self.dir.join("events.jsonl"))?;
-            file.write_all(ev.iter().map(|e| format!("{e}\n")).collect::<String>().as_bytes())?;
+            let mut file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.dir.join("events.jsonl"))?;
+            file.write_all(
+                ev.iter()
+                    .map(|e| format!("{e}\n"))
+                    .collect::<String>()
+                    .as_bytes(),
+            )?;
         }
         write(&self.dir.join("state.json"), &dump(&st))?;
         Ok(r)
@@ -363,7 +428,9 @@ impl Run {
 
     pub fn events(&self) -> Vec<Value> {
         let text = fs::read_to_string(self.dir.join("events.jsonl")).unwrap_or_default();
-        text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+        text.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
     }
 
     pub fn task_dir(&self, tid: &str) -> PathBuf {
@@ -376,8 +443,14 @@ pub fn home(cwd: Option<&Path>) -> PathBuf {
     if let Some(h) = std::env::var_os("FLOWMAP_HOME").filter(|h| !h.is_empty()) {
         return PathBuf::from(h);
     }
-    let cwd = cwd.map(Path::to_path_buf).or(std::env::current_dir().ok()).unwrap_or_default();
-    cwd.ancestors().map(|p| p.join(DIR)).find(|p| p.is_dir()).unwrap_or(cwd.join(DIR))
+    let cwd = cwd
+        .map(Path::to_path_buf)
+        .or(std::env::current_dir().ok())
+        .unwrap_or_default();
+    cwd.ancestors()
+        .map(|p| p.join(DIR))
+        .find(|p| p.is_dir())
+        .unwrap_or(cwd.join(DIR))
 }
 
 pub fn find(r: &str) -> Result<Run> {
@@ -397,14 +470,24 @@ pub fn all_runs(cwd: Option<&Path>) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.join("run.json").is_file())
         .collect();
-    v.sort_by_key(|p| fs::metadata(p.join("run.json")).and_then(|m| m.modified()).ok());
+    v.sort_by_key(|p| {
+        fs::metadata(p.join("run.json"))
+            .and_then(|m| m.modified())
+            .ok()
+    });
     v
 }
 
 /// 不写运行名时：唯一在跑的那条；没有在跑的就取最近开始的一条。
 pub fn latest() -> Result<Run> {
-    let runs: Vec<Run> = all_runs(None).iter().filter_map(|d| Run::open(d).ok()).collect();
-    let live: Vec<&Run> = runs.iter().filter(|r| r.state().is_ok_and(|s| s.status == Status::Running)).collect();
+    let runs: Vec<Run> = all_runs(None)
+        .iter()
+        .filter_map(|d| Run::open(d).ok())
+        .collect();
+    let live: Vec<&Run> = runs
+        .iter()
+        .filter(|r| r.state().is_ok_and(|s| s.status == Status::Running))
+        .collect();
     let one = match live[..] {
         [one] => Some(one),
         [] => runs.last(),

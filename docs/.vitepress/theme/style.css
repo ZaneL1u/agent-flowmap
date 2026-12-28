@@ -1,0 +1,76 @@
+/* 颜色沿用运行页面（packages/viewer/src/style.css）：绿是验收，紫是 Agent，橙是人，蓝是脚本。 */
+:root {
+  --vp-c-brand-1: #18713e;
+  --vp-c-brand-2: #1f8a4c;
+  --vp-c-brand-3: #1a7a43;
+  --vp-c-brand-soft: rgb(31 138 76 / 12%);
+  --vp-home-hero-name-color: var(--vp-c-text-1);
+  --who-check: #18713e;
+  --who-self: #7a42b3;
+  --who-review: #2b5c9e;
+  --who-human: #a84a08;
+  --vp-font-family-base: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", sans-serif;
+  --vp-font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+}
+.dark {
+  --vp-c-brand-1: #58c98a;
+  --vp-c-brand-2: #3fae71;
+  --vp-c-brand-3: #1f7f49;
+  --vp-c-brand-soft: rgb(88 201 138 / 14%);
+  --who-check: #58c98a;
+  --who-self: #c39af0;
+  --who-review: #7aa9ea;
+  --who-human: #f0a062;
+}
+::selection { background: var(--vp-c-brand-soft) }
+:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px }
+
+/* 中文正文：行距大一点，长行收窄一点 */
+.vp-doc p, .vp-doc li { line-height: 1.85 }
+.vp-doc h1, .vp-doc h2, .vp-doc h3 { text-wrap: balance; letter-spacing: 0 }
+.vp-doc td { font-variant-numeric: tabular-nums }
+
+/* 首页 */
+.VPHomeHero .main { max-width: 760px }
+.VPHomeHero .name, .VPHomeHero .text { max-width: none; letter-spacing: -.01em; text-wrap: balance }
+.VPHomeHero .name { font-size: 24px; line-height: 1.5; font-weight: 600 }
+@media (min-width: 640px) { .VPHomeHero .tagline { max-width: 640px; font-size: 20px; line-height: 1.7; text-wrap: pretty } }
+@media (min-width: 640px) { .VPHomeHero .text { font-size: 46px; line-height: 1.28 } }
+.VPHome .vp-doc h2 { border-top: 0; margin-top: 72px; padding-top: 0; font-size: 28px; line-height: 1.4 }
+
+.run-viewer { margin: 8px 0 0 }
+.run-viewer button { position: relative; display: block; width: 100%; padding: 0; border-radius: 10px }
+.run-viewer img, .run-viewer iframe { display: block; width: 100%; height: auto; border: 1px solid var(--vp-c-divider); border-radius: 10px }
+.run-viewer iframe { height: min(720px, 80vh) }
+.run-viewer span { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; padding: 8px 18px; border-radius: 20px; background: var(--vp-c-brand-3); color: #fff; font-size: 14px; font-weight: 600; transition: background-color .2s }
+.run-viewer button:hover span { background: var(--vp-c-brand-2) }
+.run-viewer figcaption { margin-top: 10px; color: var(--vp-c-text-2); font-size: 14px; line-height: 1.7 }
+.run-viewer figcaption p { display: inline; line-height: inherit }
+.run-viewer .dark { display: none }
+.dark .run-viewer .light { display: none }
+.dark .run-viewer .dark { display: block }
+
+/* 三个现场：左边说发生了什么，右边是引擎的原话 */
+.moment { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 40px; align-items: center; padding: 20px 0 }
+.moment h3 { margin-top: 0 }
+.moment div[class*="language-"] { margin: 0 }
+@media (max-width: 768px) { .moment { grid-template-columns: minmax(0, 1fr) } .moment div[class*="language-"] { margin: 0 -24px } }
+
+.who { font-weight: 600; white-space: nowrap }
+.who.check { color: var(--who-check) } .who.self { color: var(--who-self) } .who.review { color: var(--who-review) } .who.human { color: var(--who-human) }
+
+/* 流程图：正文的行距会撑出文字框，颜色跟着站点走 */
+.vp-doc .mermaid { margin: 24px 0; overflow-x: auto }
+.vp-doc .mermaid svg { display: block; margin: 0 auto }
+/* 时序图有五列，缩到手机宽度就看不清了，保持宽度，横向滑动 */
+@media (max-width: 640px) { .vp-doc .mermaid svg[aria-roledescription='sequence'] { min-width: 760px } }
+.vp-doc .mermaid p { margin: 0; line-height: 1.5 }
+.vp-doc .mermaid :is(.node, .cluster) :is(rect, circle, polygon, path), .vp-doc .mermaid rect.actor { fill: var(--vp-c-bg-soft) !important; stroke: var(--vp-c-gray-1) !important }
+.vp-doc .mermaid .cluster rect { fill: transparent !important; stroke-dasharray: 5 4 }
+.vp-doc .mermaid .agent :is(rect, path) { stroke: var(--who-self) !important }
+.vp-doc .mermaid .human :is(rect, polygon, path) { stroke: var(--who-human) !important }
+.vp-doc .mermaid .check :is(rect, path) { stroke: var(--who-check) !important }
+.vp-doc .mermaid rect.note { fill: var(--vp-c-brand-soft) !important; stroke: transparent !important }
+.vp-doc .mermaid :is(.edgeLabel, .edgeLabel p, .labelBkg) { background: var(--vp-c-bg) !important }
+.vp-doc .mermaid :is(.nodeLabel, .edgeLabel, .cluster-label, .cluster-label span) { color: var(--vp-c-text-1) !important }
+.vp-doc .mermaid :is(text.actor > tspan, .messageText, .noteText, .noteText > tspan) { fill: var(--vp-c-text-1) !important }

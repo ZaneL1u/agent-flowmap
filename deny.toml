@@ -1,0 +1,23 @@
+# cargo deny check：依赖的许可证、安全公告、来源
+[graph]
+all-features = true
+
+[licenses]
+# 都是宽松许可证，和本项目的 MIT 不冲突
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "CDLA-Permissive-2.0", # webpki-roots：根证书数据
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

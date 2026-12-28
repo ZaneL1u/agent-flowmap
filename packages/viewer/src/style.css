@@ -23,6 +23,21 @@ button:focus-visible { outline: 2px solid var(--running) }
 .legend .dash::before { height: 0; width: 16px; background: none; border-top: 2px dashed var(--human); vertical-align: 3px; border-radius: 0 }
 .t-script { --c: var(--script) } .t-http { --c: var(--http) } .t-agent { --c: var(--agent) } .t-human { --c: var(--human) } .t-check { --c: var(--check) }
 
+#track { display: flex; gap: 6px; padding: 9px 16px 8px; background: var(--card); border-bottom: 1px solid var(--rim); overflow-x: auto }
+#track[hidden] { display: none }
+.col { flex: 1 0 84px; min-width: 0; display: flex; flex-direction: column; gap: 4px }
+.seg { border: 0; border-radius: 4px; background: none; padding: 3px 4px; text-align: left; color: var(--sub); min-width: 0 }
+.seg:hover { background: var(--bg) }
+.seg[aria-current] { background: var(--group) }
+.cells { display: flex; gap: 2px; margin-bottom: 4px }
+.cells i { flex: 1; height: 6px; border-radius: 2px; background: var(--rim) }
+.cells .ok { background: var(--ok) } .cells .failed { background: var(--failed) } .cells .running { background: var(--running) } .cells .waiting { background: var(--waiting) }
+.cells .skipped { background: none; border: 1px dashed var(--line) }
+.what { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.seg.running .what, .seg.waiting .what, .seg.failed .what { color: var(--ink); font-weight: 600 }
+.seg.skipped .what { text-decoration: line-through }
+.cells .running { animation: pulse 1.4s infinite }
+
 main { flex: 1; display: flex; min-height: 0 }
 #stage { flex: 1; min-width: 0; overflow: hidden; cursor: grab; touch-action: none }
 #stage.drag { cursor: grabbing }
@@ -62,5 +77,5 @@ svg text { font-family: inherit; fill: var(--ink) }
 .s-ok { fill: var(--ok) } .s-failed { fill: var(--failed) } .s-running { fill: var(--running) } .s-waiting { fill: var(--waiting) } .s-skipped, .s-stopped { fill: var(--skipped) }
 @keyframes pulse { 50% { opacity: .35 } }
 .running .dot { animation: pulse 1.4s infinite }
-@media (prefers-reduced-motion: reduce) { .running .dot { animation: none } }
+@media (prefers-reduced-motion: reduce) { .running .dot, .cells .running { animation: none } }
 @media (max-width: 760px) { main { flex-direction: column } aside { width: auto; height: 45%; border-left: 0; border-top: 1px solid var(--rim) } .legend { display: none } }

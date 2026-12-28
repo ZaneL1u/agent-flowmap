@@ -1,7 +1,7 @@
 //! 只通过真实的二进制来测：真起后台进程、真跑脚本，Agent 用函数代替。
-#![allow(dead_code)]
+#![allow(dead_code, clippy::struct_field_names)]
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -40,25 +40,39 @@ pub fn agent(id: &str, more: Value) -> Value {
         "id": id, "type": "agent", "prompt": format!("做 {id}"), "outputs": [{"name": id, "path": format!("{id}.txt")}],
         "accept": [{"text": "文件写好了", "run": "true"}],
     });
-    n.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    n.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
     n
 }
 
 pub fn sh(id: &str, run: &str, more: Value) -> Value {
     let mut n = json!({"id": id, "type": "script", "run": run});
-    n.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    n.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
     n
 }
 
 pub fn answers(ids: &[&str]) -> String {
-    let m: serde_json::Map<String, Value> =
-        ids.iter().map(|i| (i.to_string(), json!({"ok": true, "evidence": "打开看过，内容对得上"}))).collect();
+    let m: serde_json::Map<String, Value> = ids
+        .iter()
+        .map(|i| {
+            (
+                i.to_string(),
+                json!({"ok": true, "evidence": "打开看过，内容对得上"}),
+            )
+        })
+        .collect();
     Value::Object(m).to_string()
 }
 
 impl T {
     pub fn new() -> T {
-        T { tmp: tempfile::tempdir().unwrap(), env: vec![] }
+        T {
+            tmp: tempfile::tempdir().unwrap(),
+            env: vec![],
+        }
     }
 
     pub fn path(&self, p: &str) -> PathBuf {
@@ -67,18 +81,51 @@ impl T {
 
     pub fn run(&self, args: &[&str], stdin: Option<&str>) -> Out {
         let mut c = Command::new(BIN);
-        c.args(args).current_dir(self.tmp.path()).env("FLOWMAP_HOME", self.path(".flowmap")).env("CLAUDE_CODE_SESSION_ID", "s1");
-        c.envs(self.env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(args)
+            .current_dir(self.tmp.path())
+            .env("FLOWMAP_HOME", self.path(".flowmap"))
+            .env("HOME", self.path("home"))
+            .env("CLAUDE_CODE_SESSION_ID", "s1");
+        // 在哪个 Agent 里跑测试都一样：外面的宿主特征不带进来
+        for (k, _) in std::env::vars() {
+            if [
+                "CODEX_",
+                "CURSOR_",
+                "KIMI_",
+                "OPENCODE",
+                "GEMINI_",
+                "CLAUDE_CONFIG",
+            ]
+            .iter()
+            .any(|p| k.starts_with(p))
+            {
+                c.env_remove(k);
+            }
+        }
+        c.envs(self.env.iter().cloned())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut p = c.spawn().unwrap();
-        p.stdin.take().unwrap().write_all(stdin.unwrap_or("").as_bytes()).ok();
+        p.stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.unwrap_or("").as_bytes())
+            .ok();
         let o = p.wait_with_output().unwrap();
         let s = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
-        Out { code: o.status.code().unwrap_or(-1), out: s(o.stdout), err: s(o.stderr) }
+        Out {
+            code: o.status.code().unwrap_or(-1),
+            out: s(o.stdout),
+            err: s(o.stderr),
+        }
     }
 
     pub fn map(&self, name: &str, top: Value) -> PathBuf {
         let mut m = json!({"format": "flowmap/v1", "id": "t", "name": "测试"});
-        m.as_object_mut().unwrap().extend(top.as_object().unwrap().clone());
+        m.as_object_mut()
+            .unwrap()
+            .extend(top.as_object().unwrap().clone());
         let f = self.path(name);
         fs::write(&f, m.to_string()).unwrap();
         f
@@ -93,12 +140,18 @@ impl T {
             return Err(o.err);
         }
         let dir = PathBuf::from(o.out.trim());
-        let meta: Value = serde_json::from_str(&fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
-        Ok(R { t: self, dir, work: PathBuf::from(meta["workspace"].as_str().unwrap()) })
+        let meta: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
+        Ok(R {
+            t: self,
+            dir,
+            work: PathBuf::from(meta["workspace"].as_str().unwrap()),
+        })
     }
 
     pub fn go(&self, nodes: Value, edges: Value) -> R<'_> {
-        self.try_go(json!({"nodes": nodes, "edges": edges}), &[]).unwrap()
+        self.try_go(json!({"nodes": nodes, "edges": edges}), &[])
+            .unwrap()
     }
 
     pub fn hook(&self, kind: &str, d: Value) -> Value {
@@ -108,7 +161,10 @@ impl T {
     }
 
     pub fn chat(&self, text: &str) -> Value {
-        self.hook("prompt", json!({"session_id": "s1", "cwd": self.path(""), "prompt": text}))
+        self.hook(
+            "prompt",
+            json!({"session_id": "s1", "cwd": self.path(""), "prompt": text}),
+        )
     }
 }
 
@@ -123,13 +179,23 @@ impl R<'_> {
 
     pub fn events(&self, name: &str) -> Vec<Value> {
         let s = fs::read_to_string(self.dir.join("events.jsonl")).unwrap();
-        s.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["event"] == name).collect()
+        s.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["event"] == name)
+            .collect()
     }
 
     fn brief_path(&self, tid: &str) -> PathBuf {
-        let node = fs::read_dir(self.dir.join("tasks")).unwrap().flatten().map(|e| e.path().join("brief.md"));
+        let node = fs::read_dir(self.dir.join("tasks"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path().join("brief.md"));
         node.into_iter()
-            .find(|p| fs::read_to_string(p).unwrap_or_default().contains(&format!("任务 `{tid}`")))
+            .find(|p| {
+                fs::read_to_string(p)
+                    .unwrap_or_default()
+                    .contains(&format!("任务 `{tid}`"))
+            })
             .unwrap_or_else(|| panic!("没有 {tid} 的任务书"))
     }
 
@@ -138,8 +204,11 @@ impl R<'_> {
     }
 
     pub fn next(&self) -> Turn {
-        let o = self.t.run(&["next", self.id(), "--wait", "20", "--json"], None);
-        let v: Value = serde_json::from_str(&o.out).unwrap_or_else(|_| panic!("{}{}", o.out, o.err));
+        let o = self
+            .t
+            .run(&["next", self.id(), "--wait", "20", "--json"], None);
+        let v: Value =
+            serde_json::from_str(&o.out).unwrap_or_else(|_| panic!("{}{}", o.out, o.err));
         let text = v["text"].as_str().unwrap().to_string();
         let st = self.state();
         let ids = st["tasks"]
@@ -148,8 +217,14 @@ impl R<'_> {
             .iter()
             .filter(|(_, t)| t["type"] == "agent" && t["open"] == true)
             .map(|(k, _)| k.clone());
-        let tasks = ids.filter(|t| text.contains(self.brief_path(t).to_str().unwrap())).collect();
-        Turn { status: v["status"].as_str().unwrap().into(), tasks, text }
+        let tasks = ids
+            .filter(|t| text.contains(self.brief_path(t).to_str().unwrap()))
+            .collect();
+        Turn {
+            status: v["status"].as_str().unwrap().into(),
+            tasks,
+            text,
+        }
     }
 
     pub fn submit(&self, tid: &str, args: &[&str]) -> Result<String, String> {
@@ -159,11 +234,7 @@ impl R<'_> {
         }
         a.extend(args);
         let o = self.t.run(&a, None);
-        if o.code == 0 {
-            Ok(o.out)
-        } else {
-            Err(o.err)
-        }
+        if o.code == 0 { Ok(o.out) } else { Err(o.err) }
     }
 
     pub fn put(&self, file: &str, text: &str) {
@@ -174,13 +245,25 @@ impl R<'_> {
 
     /// 写出 `<节点>.txt` 再交卷。
     pub fn finish(&self, tid: &str, text: &str) -> Result<String, String> {
-        let name = tid.split(['#', '[']).next().unwrap().rsplit('/').next().unwrap();
+        let name = tid
+            .split(['#', '['])
+            .next()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap();
         self.put(&format!("{name}.txt"), text);
         self.submit(tid, &[])
     }
 
     pub fn code(&self) -> String {
-        self.state()["waits"].as_object().unwrap().keys().next().expect("有等待中的决定").clone()
+        self.state()["waits"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .expect("有等待中的决定")
+            .clone()
     }
 
     pub fn read(&self, f: &str) -> String {
@@ -200,7 +283,16 @@ pub fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 
 pub fn git(dir: &Path, args: &[&str]) {
     let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-    assert!(Command::new("git").arg("-C").arg(dir).args(who).args(args).status().unwrap().success());
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(who)
+            .args(args)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 pub fn ok<E: std::fmt::Debug>(r: Result<String, E>) {

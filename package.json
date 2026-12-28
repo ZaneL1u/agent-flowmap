@@ -1,12 +1,36 @@
 {
   "name": "agent-flowmap-workspace",
-  "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
-  "scripts": {
-    "build": "npm run build -ws",
-    "test": "npm run typecheck && node --test packages/*/test/*.test.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
   },
-  "devDependencies": { "@types/node": "^24.0.0", "esbuild": "^0.25.0", "typescript": "^5.9.0" }
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsdown -W",
+    "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "typecheck": "bun check",
+    "test": "bun test",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "^10.0.0",
+    "@arethetypeswrong/core": "^0.18.5",
+    "@tsdown/css": "^0.23.13",
+    "@types/bun": "^1.5.0",
+    "eslint": "^10.17.0",
+    "mermaid": "^11.17.2",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.13",
+    "typescript": "~6.0.3",
+    "vitepress": "^1.6.4",
+    "vitepress-plugin-mermaid": "^2.0.17",
+    "vue": "^3.5"
+  }
 }

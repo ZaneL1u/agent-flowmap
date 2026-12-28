@@ -1,7 +1,10 @@
 //! 流程怎么走：确定性步骤、打回、等人、进程被杀。
+// 测试里直接传 json!(…) 更好读
+#![allow(clippy::needless_pass_by_value)]
+
 mod common;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
 use std::process::Command;
@@ -9,13 +12,18 @@ use std::time::Duration;
 
 fn pgrep(p: &str) -> Vec<i32> {
     let o = Command::new("pgrep").args(["-f", p]).output().unwrap();
-    String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.parse().ok()).collect()
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter_map(|l| l.parse().ok())
+        .collect()
 }
 
 fn kill_driver(r: &R) {
     let v = pgrep(&format!("_drive {}", r.id()));
     assert!(!v.is_empty());
-    v.iter().for_each(|p| drop(Command::new("kill").args(["-9", &p.to_string()]).status()));
+    for p in &v {
+        drop(Command::new("kill").args(["-9", &p.to_string()]).status());
+    }
     std::thread::sleep(Duration::from_millis(200));
 }
 
@@ -77,7 +85,10 @@ fn routes_and_skip() {
     );
     assert_eq!(r.next().status, "ok");
     let st = r.state();
-    let got: Vec<&str> = ["a", "s", "b", "end"].iter().map(|k| st["nodes"][k]["status"].as_str().unwrap()).collect();
+    let got: Vec<&str> = ["a", "s", "b", "end"]
+        .iter()
+        .map(|k| st["nodes"][k]["status"].as_str().unwrap())
+        .collect();
     assert_eq!(got, ["ok", "skipped", "ok", "ok"]);
 }
 
@@ -85,11 +96,22 @@ fn routes_and_skip() {
 fn script_failure_retries_then_stops() {
     let t = T::new();
     let r = t.go(
-        json!([sh("a", "echo x >> n; echo 坏了 >&2; exit 3", json!({"retries": 2})), sh("b", "true", json!({}))]),
+        json!([
+            sh(
+                "a",
+                "echo x >> n; echo 坏了 >&2; exit 3",
+                json!({"retries": 2})
+            ),
+            sh("b", "true", json!({}))
+        ]),
         json!(["a -> b"]),
     );
     let n = r.next();
-    assert!(n.status == "failed" && n.text.contains("坏了") && n.text.contains("退出码 3"), "{}", n.text);
+    assert!(
+        n.status == "failed" && n.text.contains("坏了") && n.text.contains("退出码 3"),
+        "{}",
+        n.text
+    );
     assert_eq!(r.read("n").lines().count(), 3);
     assert_eq!(r.state()["nodes"]["b"]["status"], "pending");
 }
@@ -97,10 +119,24 @@ fn script_failure_retries_then_stops() {
 #[test]
 fn timeout_kills_whole_process_group() {
     let t = T::new();
-    let r = t.go(json!([sh("a", "sleep 77 & echo $! > pid; sleep 77", json!({"timeout": 0.6}))]), json!([]));
+    let r = t.go(
+        json!([sh(
+            "a",
+            "sleep 77 & echo $! > pid; sleep 77",
+            json!({"timeout": 0.6})
+        )]),
+        json!([]),
+    );
     assert_eq!(r.next().status, "failed");
     let pid = r.read("pid");
-    wait_for("子进程也停掉", || !Command::new("kill").args(["-0", pid.trim()]).output().unwrap().status.success());
+    wait_for("子进程也停掉", || {
+        !Command::new("kill")
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
 }
 
 #[test]
@@ -114,7 +150,10 @@ fn http_node_and_secrets() {
             let n = s.read(&mut b).unwrap();
             buf += &String::from_utf8_lossy(&b[..n]);
         }
-        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\": 7}").unwrap();
+        s.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\": 7}",
+        )
+        .unwrap();
         buf
     });
     let mut t = T::new();
@@ -123,14 +162,21 @@ fn http_node_and_secrets() {
         "request": {"url": format!("http://127.0.0.1:{port}/ok"), "headers": {"Authorization": "Bearer {{secret.HOOK_TOKEN}}"}, "body": {"list": "{{inputs.l}}", "t": "共 {{inputs.n}} 条"}},
     }]});
     let args = ["-i", "l=[1,2]", "-i", "n=2"];
-    assert!(t.try_go(top.clone(), &args).err().unwrap().contains("HOOK_TOKEN"));
+    assert!(
+        t.try_go(top.clone(), &args)
+            .err()
+            .unwrap()
+            .contains("HOOK_TOKEN")
+    );
     t.env.push(("HOOK_TOKEN".into(), "tok-123456".into()));
     let r = t.try_go(top, &args).unwrap();
     let n = r.next();
     assert_eq!(n.status, "ok", "{}", n.text);
     let req = got.join().unwrap();
     assert!(
-        req.starts_with("POST /ok") && req.contains("Bearer tok-123456") && req.contains(r#"{"list":[1,2],"t":"共 2 条"}"#),
+        req.starts_with("POST /ok")
+            && req.contains("Bearer tok-123456")
+            && req.contains(r#"{"list":[1,2],"t":"共 2 条"}"#),
         "{req}"
     );
     assert!(!grep(&r.dir, "tok-123456"));
@@ -151,7 +197,14 @@ fn grep(d: &std::path::Path, s: &str) -> bool {
 fn secret_is_masked_in_logs() {
     let mut t = T::new();
     t.env.push(("KEY_X".into(), "very-secret-value".into()));
-    let r = t.go(json!([sh("a", "echo \"用 $KEY_X\"; exit 1", json!({"secrets": ["KEY_X"]}))]), json!([]));
+    let r = t.go(
+        json!([sh(
+            "a",
+            "echo \"用 $KEY_X\"; exit 1",
+            json!({"secrets": ["KEY_X"]})
+        )]),
+        json!([]),
+    );
     assert!(r.next().text.contains("***"));
     assert!(!grep(&r.dir, "very-secret-value"));
 }
@@ -159,10 +212,13 @@ fn secret_is_masked_in_logs() {
 #[test]
 fn next_repeats_without_side_effects() {
     let t = T::new();
-    let r = t.go(json!([agent("a", json!({})), agent("b", json!({}))]), json!(["a -> b"]));
+    let r = t.go(
+        json!([agent("a", json!({})), agent("b", json!({}))]),
+        json!(["a -> b"]),
+    );
     let (x, y) = (r.next(), r.next());
     assert!(x.tasks == ["a#1"] && y.tasks == ["a#1"]);
-    assert!(x.text.contains("新的") && y.text.contains("已经派出"));
+    assert!(x.text.contains("新的") && y.text.contains("之前派出去了"));
     assert_eq!(r.state()["tasks"].as_object().unwrap().len(), 1);
 }
 
@@ -207,7 +263,11 @@ fn rework_limit_then_human() {
     let r = t.go(
         json!([
             agent("dev", json!({"maxReworks": 1})),
-            sh("test", "echo 还是红的; exit 1", json!({"onFail": "rework", "rejectTo": ["dev"]})),
+            sh(
+                "test",
+                "echo 还是红的; exit 1",
+                json!({"onFail": "rework", "rejectTo": ["dev"]})
+            ),
             sh("ship", "touch shipped", json!({}))
         ]),
         json!(["dev -> test", "test -> ship"]),
@@ -215,9 +275,17 @@ fn rework_limit_then_human() {
     ok(r.finish(&r.next().tasks[0], "1"));
     ok(r.finish(&r.next().tasks[0], "2"));
     let n = r.next();
-    assert!(n.status == "ask" && n.text.contains("已返工 1 次") && n.text.contains("还是红的"), "{}", n.text);
+    assert!(
+        n.status == "ask" && n.text.contains("已返工 1 次") && n.text.contains("还是红的"),
+        "{}",
+        n.text
+    );
     let c = r.code();
-    assert!(t.chat(&format!("答复 {c} x")).to_string().contains("这里只能"));
+    assert!(
+        t.chat(&format!("答复 {c} x"))
+            .to_string()
+            .contains("这里只能")
+    );
     t.chat(&format!("继续 {c} 看一下时区"));
     let n = r.next();
     assert!(r.brief(&n.tasks[0]).contains("看一下时区"));
@@ -249,16 +317,32 @@ fn foreach_redoes_only_named_items() {
         assert!(n.tasks.len() <= 2, "{}", n.text);
         for x in n.tasks {
             let item = r.state()["tasks"][&x]["item"].as_str().unwrap().to_string();
-            r.put(&format!("p/{item}.txt"), if x == "dev[my page]#1" { "坏" } else { "好" });
+            r.put(
+                &format!("p/{item}.txt"),
+                if x == "dev[my page]#1" { "坏" } else { "好" },
+            );
             ok(r.submit(&x, &[]));
             made.push(x);
         }
     }
     made.sort();
-    assert_eq!(made, ["dev[home]#1", "dev[my page]#1", "dev[my page]#2", "dev[set]#1"]);
+    assert_eq!(
+        made,
+        [
+            "dev[home]#1",
+            "dev[my page]#1",
+            "dev[my page]#2",
+            "dev[set]#1"
+        ]
+    );
     assert!(r.brief("dev[my page]#2").contains("my page 不对"));
     let st = r.state();
-    let arts: Vec<&String> = st["artifacts"].as_object().unwrap().keys().filter(|k| k.starts_with("page")).collect();
+    let arts: Vec<&String> = st["artifacts"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with("page"))
+        .collect();
     assert_eq!(arts.len(), 3);
 }
 
@@ -275,13 +359,29 @@ fn agent_cannot_approve() {
     let r = gate(&t);
     let (n, c) = (r.next(), r.code());
     assert!(
-        n.status == "ask" && n.text.contains("可以发布吗") && n.text.contains("r.md") && n.text.contains(&format!("批准 {c}"))
+        n.status == "ask"
+            && n.text.contains("可以发布吗")
+            && n.text.contains("r.md")
+            && n.text.contains(&c)
     );
     let o = t.run(&["decide", r.id(), &c, "批准", "--text", ""], None);
     assert!(o.code == 2 && o.err.contains("只能由用户做"));
-    let bash = |c: String| t.hook("pretool", json!({"tool_name": "Bash", "tool_input": {"command": c}}));
-    let edit = |f: std::path::PathBuf| t.hook("pretool", json!({"tool_name": "Write", "tool_input": {"file_path": f}}));
-    assert_eq!(bash(format!("{BIN} decide {} {c} 批准", r.id()))["hookSpecificOutput"]["permissionDecision"], "deny");
+    let bash = |c: String| {
+        t.hook(
+            "pretool",
+            json!({"tool_name": "Bash", "tool_input": {"command": c}}),
+        )
+    };
+    let edit = |f: std::path::PathBuf| {
+        t.hook(
+            "pretool",
+            json!({"tool_name": "Write", "tool_input": {"file_path": f}}),
+        )
+    };
+    assert_eq!(
+        bash(format!("{BIN} decide {} {c} 批准", r.id()))["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
     assert!(bash(format!("{BIN} next {}", r.id())).is_null());
     assert!(!edit(r.dir.join("state.json")).is_null());
     assert!(edit(r.work.join("a.txt")).is_null());
@@ -294,17 +394,36 @@ fn user_approves_in_chat() {
     let r = gate(&t);
     r.next();
     let c = r.code();
-    for miss in ["批准 zzzz".into(), "这个批准吗".into(), format!("我还没想好要不要批准 {c}"), "继续".into()] {
+    for miss in [
+        "批准 zzzz".into(),
+        "这个批准吗".into(),
+        format!("我还没想好要不要批准 {c}"),
+        "继续".into(),
+    ] {
         assert!(t.chat(&miss).is_null(), "{miss}");
     }
-    assert!(t.hook("prompt", json!({"session_id": "other", "cwd": t.path(""), "prompt": format!("批准 {c}")})).is_null());
-    assert!(t.chat(&format!("打回 {c}")).to_string().contains("请写明原因"));
+    assert!(
+        t.hook(
+            "prompt",
+            json!({"session_id": "other", "cwd": t.path(""), "prompt": format!("批准 {c}")})
+        )
+        .is_null()
+    );
+    assert!(
+        t.chat(&format!("打回 {c}"))
+            .to_string()
+            .contains("请写明原因")
+    );
     t.chat(&format!("打回 {c}：数字不对"));
     r.next();
     let new = r.code();
     assert_ne!(new, c);
     assert!(t.chat(&format!("批准 {c}")).is_null(), "旧代码批不了新一轮");
-    assert!(t.chat(&format!("批准 {new}")).to_string().contains("已记录"));
+    assert!(
+        t.chat(&format!("批准 {new}"))
+            .to_string()
+            .contains("已记录")
+    );
     assert_eq!(r.next().status, "ok");
     assert!(r.events("human.decided").iter().all(|e| e["via"] == "chat"));
 }
@@ -312,12 +431,27 @@ fn user_approves_in_chat() {
 #[test]
 fn stop_hook() {
     let t = T::new();
-    let r = t.go(json!([agent("a", json!({})), {"id": "h", "type": "human"}]), json!(["a -> h"]));
+    let r = t.go(
+        json!([agent("a", json!({})), {"id": "h", "type": "human"}]),
+        json!(["a -> h"]),
+    );
     let a = r.next().tasks.remove(0);
     let d = json!({"session_id": "s1", "cwd": t.path("")});
-    assert!(t.hook("stop", json!({"session_id": "别的会话", "cwd": t.path("")})).is_null());
-    let got: Vec<bool> = (0..5).map(|_| !t.hook("stop", d.clone()).is_null()).collect();
-    assert_eq!(got, [true, true, true, false, false], "没进展就放行，不死循环");
+    assert!(
+        t.hook("stop", json!({"session_id": "别的会话", "cwd": t.path("")}))
+            .is_null()
+    );
+    let got: Vec<bool> = (0..5)
+        .map(|_| {
+            std::thread::sleep(Duration::from_millis(1050)); // 隔得太近会当成同一个 hook 装了两份
+            !t.hook("stop", d.clone()).is_null()
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [true, true, true, false, false],
+        "没进展就放行，不死循环"
+    );
     assert!(t.hook("session", d.clone()).to_string().contains("next"));
     ok(r.finish(&a, "x"));
     r.next();
@@ -344,7 +478,10 @@ fn driver_killed_midway() {
     assert_eq!(r.next().status, "ok");
     assert_eq!(r.read("n").lines().count(), 2);
     let pid = r.read("pid");
-    let left = Command::new("kill").args(["-0", pid.trim()]).output().unwrap();
+    let left = Command::new("kill")
+        .args(["-0", pid.trim()])
+        .output()
+        .unwrap();
     assert!(!left.status.success(), "上一轮的残留进程要先停掉");
     assert_eq!(r.events("task.interrupted").len(), 1);
 }
@@ -352,11 +489,18 @@ fn driver_killed_midway() {
 #[test]
 fn unrepeatable_step_asks_after_crash() {
     let t = T::new();
-    let r = t.go(json!([sh("pay", "echo x >> n; sleep 30", json!({"once": true}))]), json!([]));
+    let r = t.go(
+        json!([sh("pay", "echo x >> n; sleep 30", json!({"once": true}))]),
+        json!([]),
+    );
     started(&r, "n");
     kill_driver(&r);
     let n = r.next();
-    assert!(n.status == "ask" && n.text.contains("不确定有没有生效"), "{}", n.text);
+    assert!(
+        n.status == "ask" && n.text.contains("不确定有没有生效"),
+        "{}",
+        n.text
+    );
     assert_eq!(r.read("n").lines().count(), 1);
 }
 
@@ -364,7 +508,14 @@ fn unrepeatable_step_asks_after_crash() {
 fn stop_and_resume() {
     let t = T::new();
     let r = t.go(
-        json!([sh("a", "[ -f again ] || { echo 1 > again; sleep 30; }", json!({})), agent("b", json!({}))]),
+        json!([
+            sh(
+                "a",
+                "[ -f again ] || { echo 1 > again; sleep 30; }",
+                json!({})
+            ),
+            agent("b", json!({}))
+        ]),
         json!(["a -> b"]),
     );
     started(&r, "again");
@@ -378,7 +529,11 @@ fn stop_and_resume() {
 fn retry_from_failed() {
     let t = T::new();
     let r = t.go(
-        json!([sh("a", "echo x >> n", json!({})), sh("b", "test -f fixed", json!({})), sh("c", "true", json!({}))]),
+        json!([
+            sh("a", "echo x >> n", json!({})),
+            sh("b", "test -f fixed", json!({})),
+            sh("c", "true", json!({}))
+        ]),
         json!(["a -> b", "b -> c"]),
     );
     assert_eq!(r.next().status, "failed");
@@ -420,7 +575,12 @@ fn unattended_agent_command() {
     let r = t.try_go(top, &["--agent-cmd", fake]).unwrap();
     assert_eq!(r.next().status, "ok");
     assert!(r.read("got.md").contains("做 a"));
-    let r = t.try_go(json!({"nodes": [agent("a", json!({}))]}), &["--agent-cmd", "echo 我做完了"]).unwrap();
+    let r = t
+        .try_go(
+            json!({"nodes": [agent("a", json!({}))]}),
+            &["--agent-cmd", "echo 我做完了"],
+        )
+        .unwrap();
     let n = r.next();
     assert!(n.status == "failed" && n.text.contains("没有交卷"));
 }
@@ -430,19 +590,33 @@ fn check_reports_everything_at_once() {
     let t = T::new();
     let f = t.map("bad.json", json!({"nodes": [sh("b", "true", json!({"rejectTo": ["c"], "typo": 1})), sh("c", "true", json!({})), {"id": "d", "type": "magic"}], "edges": ["b -> c", "c -> x"]}));
     let e = t.run(&["check", f.to_str().unwrap()], None).err;
-    assert!(["不认识字段 typo", "magic", "不存在的节点"].iter().all(|x| e.contains(x)), "{e}");
+    assert!(
+        ["不认识字段 typo", "magic", "不存在的节点"]
+            .iter()
+            .all(|x| e.contains(x)),
+        "{e}"
+    );
     let f = t.map("bad.json", json!({"nodes": [{"id": "a", "type": "agent", "prompt": "x"}, sh("b", "true", json!({"rejectTo": ["c"]})), sh("c", "true", json!({}))], "edges": ["a -> b", "b -> c"]}));
     let e = t.run(&["check", f.to_str().unwrap()], None).err;
-    assert!(e.contains("没有写验收标准") && e.contains("不在它上游") && e.lines().count() == 3, "{e}");
+    assert!(
+        e.contains("没有写验收标准") && e.contains("不在它上游") && e.lines().count() == 3,
+        "{e}"
+    );
 }
 
 #[test]
 fn two_drivers_never_run_twice() {
     let t = T::new();
-    let nodes: Vec<Value> = (0..6).map(|i| sh(&format!("n{i}"), "echo x >> n; sleep 0.1", json!({}))).collect();
+    let nodes: Vec<Value> = (0..6)
+        .map(|i| sh(&format!("n{i}"), "echo x >> n; sleep 0.1", json!({})))
+        .collect();
     let r = t.go(json!(nodes), json!([]));
-    let ps: Vec<_> = (0..6).map(|_| Command::new(BIN).args(["_drive", r.id()]).spawn().unwrap()).collect();
-    ps.into_iter().for_each(|mut p| assert!(p.wait().unwrap().success()));
+    let ps: Vec<_> = (0..6)
+        .map(|_| Command::new(BIN).args(["_drive", r.id()]).spawn().unwrap())
+        .collect();
+    for mut p in ps {
+        assert!(p.wait().unwrap().success());
+    }
     assert_eq!(r.next().status, "ok");
     assert_eq!(r.read("n").lines().count(), 6);
 }
@@ -450,7 +624,10 @@ fn two_drivers_never_run_twice() {
 #[test]
 fn engine_crash_is_visible() {
     let t = T::new();
-    let r = t.go(json!([agent("a", json!({})), agent("b", json!({}))]), json!(["a -> b"]));
+    let r = t.go(
+        json!([agent("a", json!({})), agent("b", json!({}))]),
+        json!(["a -> b"]),
+    );
     let a = r.next().tasks.remove(0);
     ok({
         // 让引擎写不出下一份任务书
@@ -458,7 +635,9 @@ fn engine_crash_is_visible() {
         fs::write(r.dir.join("tasks"), "").unwrap();
         r.finish(&a, "x")
     });
-    wait_for("引擎出错被记下来", || r.state()["status"] == "failed");
+    wait_for("引擎出错被记下来", || {
+        r.state()["status"] == "failed"
+    });
     let o = t.run(&["next", r.id()], None);
     assert!(o.code == 1 && o.out.contains("引擎出错"), "{}", o.out);
     fs::remove_file(r.dir.join("tasks")).unwrap();
@@ -480,16 +659,26 @@ fn without_edges_steps_run_in_written_order() {
 #[test]
 fn artifact_content_in_templates() {
     let t = T::new();
-    let made = json!({"outputs": [{"name": "plan", "path": "p.json"}, {"name": "note", "path": "n.md"}]});
+    let made =
+        json!({"outputs": [{"name": "plan", "path": "p.json"}, {"name": "note", "path": "n.md"}]});
     let top = |ask: &str| {
         json!({"nodes": [
             sh("a", "echo '{\"title\": \"登录\"}' > p.json; echo '第一行 \"引号\"' > n.md", made.clone()),
             {"id": "h", "type": "human", "ask": ask},
         ]})
     };
-    let r = t.try_go(top("上线「{{artifacts.plan.title}}」？{{artifacts.note}}"), &[]).unwrap();
+    let r = t
+        .try_go(
+            top("上线「{{artifacts.plan.title}}」？{{artifacts.note}}"),
+            &[],
+        )
+        .unwrap();
     let n = r.next();
-    assert!(n.text.contains("上线「登录」？第一行 \"引号\""), "{}", n.text);
+    assert!(
+        n.text.contains("上线「登录」？第一行 \"引号\""),
+        "{}",
+        n.text
+    );
     let e = t.try_go(top("{{artifacts.nope}}"), &[]).err().unwrap();
     assert!(e.contains("{{artifacts.nope}} 没有上游节点产出"), "{e}");
 }
