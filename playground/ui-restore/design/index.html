@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晴读 · 设计稿原型</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"PingFang SC",-apple-system,sans-serif;background:#f6f4ef;color:#23262f;font-size:14px;line-height:20px}
+svg{display:block}
+.screen{display:none;position:relative;min-height:100vh;padding-bottom:88px}
+body[data-s=home] .home,body[data-s=book] .book{display:block}
+.head{display:flex;align-items:center;justify-content:space-between;padding:24px 20px 16px}
+.hi{font-size:24px;line-height:32px;font-weight:600}
+.sub{color:#8a8f9c;font-size:13px;line-height:18px;margin-top:2px}
+.ava{width:44px;height:44px;border-radius:22px;background:#ffd9a8;color:#a65a00;font-size:18px;font-weight:600;line-height:44px;text-align:center}
+.goal{position:relative;margin:0 20px;height:148px;border-radius:20px;background:linear-gradient(120deg,#2f6b5f,#4f9a83);color:#fff;padding:20px;overflow:hidden}
+.goal .t{font-size:13px;line-height:18px;color:#cfe6dd}
+.goal .n{font-size:36px;line-height:44px;font-weight:600;margin-top:6px}
+.goal .n small{font-size:14px;font-weight:400;margin-left:6px;color:#cfe6dd}
+.goal .bar{width:180px;height:8px;border-radius:4px;background:#25574d;margin-top:20px}
+.goal .bar i{display:block;width:60%;height:8px;border-radius:4px;background:#ffd166}
+.goal .pic{position:absolute;right:16px;bottom:14px;width:104px;height:96px}
+.week{margin:16px 20px 0;background:#fff;border-radius:20px;padding:16px 20px;height:164px}
+.week .t{display:flex;justify-content:space-between;font-size:15px;line-height:22px;font-weight:600}
+.week .t span{font-size:12px;font-weight:400;color:#8a8f9c}
+.bars{display:flex;justify-content:space-between;margin-top:14px}
+.bars div{width:28px;text-align:center;font-size:12px;line-height:16px;color:#8a8f9c}
+.bars b{display:flex;align-items:flex-end;height:72px;margin-bottom:8px}
+.bars i{display:block;width:12px;margin:0 auto;border-radius:6px;background:#dfe9e4}
+.bars .on{color:#2f6b5f;font-weight:600}.bars .on i{background:#2f6b5f}
+.sec{display:flex;justify-content:space-between;align-items:center;margin:24px 20px 12px;font-size:18px;line-height:26px;font-weight:600}
+.sec a{font-size:13px;font-weight:400;color:#8a8f9c}
+.row{display:flex;margin:0 20px 12px;background:#fff;border-radius:16px;padding:12px}
+.row .c{width:56px;height:76px;flex:none}
+.row .m{flex:1;margin-left:14px;min-width:0}
+.row h3{font-size:16px;line-height:22px;font-weight:600}
+.row p{font-size:12px;line-height:18px;color:#8a8f9c}
+.row .pr{display:flex;align-items:center;margin-top:14px}
+.row .pr u{flex:1;height:4px;border-radius:2px;background:#ece9e2}
+.row .pr u i{display:block;height:4px;border-radius:2px;background:#e8804c}
+.row .pr em{font-style:normal;font-size:12px;line-height:16px;color:#e8804c;margin-left:10px}
+.tab{position:absolute;left:0;right:0;bottom:0;height:72px;background:#fff;border-top:1px solid #ece9e2;display:flex;justify-content:space-around;padding-top:10px}
+.home .tab{position:fixed}
+.tab div{width:72px;text-align:center;font-size:11px;line-height:16px;color:#8a8f9c}
+.tab svg{margin:0 auto 4px}.tab .on{color:#2f6b5f;font-weight:600}
+/* 详情 */
+.nav{height:52px;display:flex;align-items:center;padding:0 16px}
+.nav svg{width:24px;height:24px}.nav b{flex:1;text-align:center;font-size:17px;line-height:24px;font-weight:600;margin-right:24px}
+.hero{display:flex;padding:12px 20px 0}
+.hero .c{width:108px;height:146px;flex:none}
+.hero .m{margin-left:18px;padding-top:6px}
+.hero h1{font-size:22px;line-height:30px;font-weight:600}
+.hero p{font-size:13px;line-height:18px;color:#8a8f9c;margin-top:4px}
+.tags{display:flex;margin-top:16px}
+.tags span{font-size:12px;line-height:24px;height:24px;padding:0 10px;border-radius:12px;background:#e4eeea;color:#2f6b5f;margin-right:8px}
+.stat{display:flex;margin:20px 20px 0;background:#fff;border-radius:16px;padding:14px 0}
+.stat div{flex:1;text-align:center;border-left:1px solid #ece9e2}.stat div:first-child{border-left:0}
+.stat b{display:block;font-size:20px;line-height:28px;font-weight:600}
+.stat span{font-size:12px;line-height:16px;color:#8a8f9c}
+.intro{margin:20px 20px 0}.intro h2,.toc h2{font-size:16px;line-height:24px;font-weight:600}
+.intro p{color:#5b6070;font-size:14px;line-height:22px;margin-top:8px}
+.toc{margin:20px 20px 0}
+.toc li{list-style:none;display:flex;justify-content:space-between;align-items:center;height:48px;border-bottom:1px solid #ece9e2;font-size:14px}
+.toc li span{font-size:12px;color:#8a8f9c}.toc li.now{color:#e8804c;font-weight:600}
+.toc li.now span{font-size:12px;line-height:20px;height:20px;padding:0 8px;border-radius:10px;background:#fdebe1;color:#e8804c;font-weight:400}
+.toc ul{margin-top:4px}
+.foot{position:fixed;left:0;right:0;bottom:0;height:80px;background:#fff;display:flex;padding:16px 20px;border-top:1px solid #ece9e2}
+.btn{height:48px;border-radius:24px;font-size:16px;line-height:48px;text-align:center;font-weight:600;background:#2f6b5f;color:#fff;flex:1}
+.btn.g{flex:none;width:120px;background:#e4eeea;color:#2f6b5f;margin-right:12px}
+.mask{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(20,24,30,.5)}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:372px;background:#fff;border-radius:24px 24px 0 0;padding:24px 20px}
+body[data-sheet] .mask{display:block}
+.sheet .st{display:flex;justify-content:space-between;align-items:center;font-size:18px;line-height:26px;font-weight:600}
+.sheet .st svg{width:24px;height:24px}
+.sheet .tip{font-size:13px;line-height:18px;color:#8a8f9c;margin-top:4px}
+.opts{display:grid;grid-template-columns:1fr 1fr;grid-gap:12px;margin-top:20px}
+.opts div{height:56px;border-radius:14px;border:1px solid #e3e0d8;text-align:center;font-size:16px;line-height:54px}
+.opts .on{border:2px solid #2f6b5f;background:#e4eeea;color:#2f6b5f;font-weight:600;line-height:52px}
+.rem{display:flex;justify-content:space-between;align-items:center;margin-top:20px;height:28px;font-size:15px}
+.rem span{color:#8a8f9c;margin-left:8px;font-size:13px}
+.sw{width:48px;height:28px;border-radius:14px;background:#2f6b5f;padding:3px}.sw i{display:block;width:22px;height:22px;border-radius:11px;background:#fff;margin-left:20px}
+.sheet .btn{margin-top:24px}
+@media (min-width:700px){
+ .head{padding:36px 40px 20px}.hi{font-size:28px;line-height:36px}
+ .top{display:flex;padding:0 40px}.top .goal,.top .week{flex:1;margin:0;height:172px}.top .week{margin-left:20px}
+ .goal .n{margin-top:10px}.goal .bar{margin-top:32px}
+ .sec{margin:32px 40px 16px;font-size:20px}
+ .list{display:grid;grid-template-columns:1fr 1fr;grid-gap:16px;padding:0 40px}.row{margin:0;padding:16px}
+ .tab div{width:120px}
+}
+</style>
+</head>
+<body data-s="home">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<section class="screen home">
+  <div class="head"><div><div class="hi">早上好，林夏</div><div class="sub">今天也留一点时间给书吧</div></div><div class="ava">林</div></div>
+  <div class="top">
+    <div class="goal"><div class="t">今日目标</div><div class="n">18<small>/ 30 分钟</small></div><div class="bar"><i></i></div>
+      <svg class="pic" viewBox="0 0 104 96" fill="none"><circle cx="74" cy="24" r="16" fill="#ffd166"/><path d="M52 40C40 30 22 28 6 32v50c16-4 34-2 46 8V40Z" fill="#f3faf7"/><path d="M52 40c12-10 30-12 46-8v50c-16-4-34-2-46 8V40Z" fill="#cfe6dd"/><path d="M16 44c8-1 16 0 24 4M16 56c8-1 16 0 24 4" stroke="#4f9a83" stroke-width="3" stroke-linecap="round"/></svg>
+    </div>
+    <div class="week"><div class="t">本周阅读<span>共 135 分钟</span></div>
+      <div class="bars"><div><b><i style="height:30px"></i></b>一</div><div><b><i style="height:46px"></i></b>二</div><div><b><i style="height:24px"></i></b>三</div><div><b><i style="height:62px"></i></b>四</div><div class="on"><b><i style="height:25px"></i></b>五</div><div><b><i style="height:8px"></i></b>六</div><div><b><i style="height:8px"></i></b>日</div></div>
+    </div>
+  </div>
+  <div class="sec">继续阅读<a>全部 12 本</a></div>
+  <div class="list">
+    <div class="row"><svg class="c" viewBox="0 0 56 76"><rect width="56" height="76" rx="8" fill="#27496d"/><circle cx="38" cy="22" r="9" fill="#f7d774"/><path d="M0 58l16-18 12 12 10-9 18 19v6a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8Z" fill="#5f8fb8"/></svg><div class="m"><h3>山海之间</h3><p>周野 · 读到第 12 章</p><div class="pr"><u><i style="width:46%"></i></u><em>46%</em></div></div></div>
+    <div class="row"><svg class="c" viewBox="0 0 56 76"><rect width="56" height="76" rx="8" fill="#e8804c"/><path d="M28 16c9 8 12 16 12 24a12 12 0 0 1-24 0c0-8 3-16 12-24Z" fill="#ffe3cf"/><rect x="26" y="38" width="4" height="26" rx="2" fill="#a3481c"/></svg><div class="m"><h3>一棵树的四季</h3><p>陈望舒 · 读到第 5 章</p><div class="pr"><u><i style="width:21%"></i></u><em>21%</em></div></div></div>
+    <div class="row"><svg class="c" viewBox="0 0 56 76"><rect width="56" height="76" rx="8" fill="#6b5b95"/><circle cx="28" cy="34" r="14" fill="#d9cff0"/><circle cx="34" cy="30" r="12" fill="#6b5b95"/><rect x="14" y="58" width="28" height="4" rx="2" fill="#d9cff0"/></svg><div class="m"><h3>夜航笔记</h3><p>许知远山 · 读到第 31 章</p><div class="pr"><u><i style="width:88%"></i></u><em>88%</em></div></div></div>
+  </div>
+  <div class="tab"><div class="on"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2f6b5f" stroke-width="2" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg>首页</div><div><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8a8f9c" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>书架</div><div><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8a8f9c" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg>我的</div></div>
+</section>
+<section class="screen book">
+  <div class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="#23262f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><b>书籍详情</b></div>
+  <div class="hero"><svg class="c" viewBox="0 0 56 76"><rect width="56" height="76" rx="8" fill="#27496d"/><circle cx="38" cy="22" r="9" fill="#f7d774"/><path d="M0 58l16-18 12 12 10-9 18 19v6a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8Z" fill="#5f8fb8"/></svg><div class="m"><h1>山海之间</h1><p>周野 著</p><div class="tags"><span>自然文学</span><span>旅行</span></div></div></div>
+  <div class="stat"><div><b>9.1</b><span>评分</span></div><div><b>26.4 万</b><span>字数</span></div><div><b>1.2 万</b><span>人在读</span></div></div>
+  <div class="intro"><h2>简介</h2><p>作者用三年时间，沿着海岸线和山脊走了两千多公里，记下沿途遇见的人、潮水和风。这是一本适合慢慢读的书。</p></div>
+  <div class="toc"><h2>目录</h2><ul><li>第 10 章　渡口<span>已读</span></li><li>第 11 章　盐田<span>已读</span></li><li class="now">第 12 章　灯塔看守人<span>正在读</span></li><li>第 13 章　南风天<span>18 分钟</span></li></ul></div>
+  <div class="foot"><div class="btn g" id="goal">调整目标</div><div class="btn">继续阅读</div></div>
+  <div class="mask"><div class="sheet"><div class="st">每日阅读目标<svg viewBox="0 0 24 24" fill="none" stroke="#8a8f9c" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div><div class="tip">选一个轻松能做到的时长</div>
+    <div class="opts"><div>15 分钟</div><div class="on">30 分钟</div><div>45 分钟</div><div>60 分钟</div></div>
+    <div class="rem"><div>每天提醒我<span>21:30</span></div><div class="sw"><i></i></div></div><div class="btn">保存</div></div></div>
+</section>
+<script>
+const go = () => { document.body.dataset.s = location.hash.slice(1) || 'home' }
+addEventListener('hashchange', go); go()
+document.getElementById('goal').onclick = () => { document.body.dataset.sheet = '1' }
+</script>
+</body>
+</html>

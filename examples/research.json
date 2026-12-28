@@ -3,6 +3,7 @@
   "id": "research",
   "name": "查清一个问题",
   "description": "拆问题 → 逐个查证 → 写结论 → 验收 → 发出去",
+  "goal": "提问的人拿到结论就能做决定，不用自己再查一遍",
   "inputs": {
     "type": "object",
     "required": [
@@ -73,8 +74,9 @@
         "items": "questions#",
         "parallel": 3
       },
-      "writes": [
-        "work/facts/**"
+      "writes": [],
+      "rejectTo": [
+        "split"
       ],
       "prompt": "查证这个小问题：{{item.ask}}\n\n先找一手来源（官方文档、公告、原始数据）。查不到就写查不到。",
       "outputs": [
@@ -134,6 +136,9 @@
               "name": "brief",
               "path": "brief.md"
             }
+          ],
+          "rejectTo": [
+            "dig"
           ],
           "accept": [
             {

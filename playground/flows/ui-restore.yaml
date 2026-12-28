@@ -1,0 +1,194 @@
+# 按设计稿还原页面。只取前端交付流程里「还原」这一段：
+# 接入设计稿 → 方案 → 共用部分 → 逐页还原 → 样式门禁 → 还原度 → 多屏 → 对照报告 → 独立评审 → 人工验收
+# 功能检查、契约守卫、边界用例、存档提交不在这里。
+format: flowmap/v1
+id: ui-restore
+name: UI 还原
+description: 有设计稿，要把页面照着做出来时用。得到能跑的页面、每个画面的还原度和一份对照报告
+goal: 页面在每种设计稿尺寸下都和设计稿一致，换别的屏幕也不乱，内容来自数据而不是写死的
+
+inputs:
+  type: object
+  properties:
+    threshold:
+      type: number
+      default: 90
+      minimum: 80
+      maximum: 100
+      description: 还原度合格线。空白页也有七十几分，低于 85 没有意义
+
+outputs: [report]
+
+nodes:
+  - id: prepare
+    type: script
+    name: 准备
+    desc: 工作目录是空的就放一份应用骨架，装依赖，记下开工前的提交
+    run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/prepare.sh"
+    timeout: 300
+
+  - id: design
+    type: script
+    name: 接入设计稿
+    desc: 渲染图、节点树、规格文本；切图直接写进应用
+    run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/run.sh" design.py
+    timeout: 180
+    outputs:
+      - {name: pages, path: design/pages.json, desc: 要还原的页面，每页有哪些画面}
+
+  - id: plan
+    type: agent
+    name: 还原方案
+    readOnly: true
+    prompt: |
+      给下面这些页面定还原方案，后面会由不同的 Agent 同时各做一页，你的方案就是他们之间的约定。
+
+      页面清单在 `design/pages.json`。每页的规格是 `design/<页面>.md`（坐标、字号、颜色、对上的变量、切图），
+      渲染图是 `design/<画面>.png`，都要看。应用的约定在 `README.md`，数据在 `src/data/library.js`。
+
+      定三件事：
+      1. 哪些要先统一做：两页都用的组件，规格里标着「无token」但两页都用的颜色和字号。只有一页用的不要抽出来。
+      2. 每一页：分成哪几块，每块的内容取自 `src/data/library.js` 的哪个字段；设计稿有、数据里没有的写进 gaps。
+      3. 每一页换屏幕时怎么变：设计稿给了两种尺寸的，写清在哪个宽度切换、哪几块变；只给了一种的，写清宽屏时怎么办。
+    outputs:
+      - name: plan
+        path: design/plan.json
+        desc: 还原方案，页面之间的约定
+        schema:
+          type: object
+          required: [shared, pages]
+          properties:
+            shared:
+              type: array
+              description: 要先统一做的组件和样式变量，没有就写空数组
+              items:
+                type: object
+                required: [name, file, what]
+                properties:
+                  name: {type: string}
+                  file: {type: string, pattern: '^src/(components|styles)/'}
+                  what: {type: string, description: 长什么样、有哪些参数、哪几页用}
+            pages:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [key, blocks, adapt, gaps]
+                properties:
+                  key: {type: string}
+                  blocks:
+                    type: array
+                    minItems: 1
+                    items:
+                      type: object
+                      required: [name, data]
+                      properties:
+                        name: {type: string}
+                        data: {type: string, description: 取自哪个字段；纯装饰的写「静态」}
+                  adapt: {type: string, minLength: 10}
+                  gaps: {type: array, items: {type: string}}
+    accept:
+      - id: every
+        text: 清单里的每一页都有方案，没有多也没有少
+        run: >-
+          node -e 'const r=f=>JSON.parse(require("fs").readFileSync(f)).pages||JSON.parse(require("fs").readFileSync(f));
+          const k=f=>r(f).map(x=>x.key).sort().join();
+          if(k("design/pages.json")!==k("design/plan.json")){console.log("清单里是",k("design/pages.json"),"方案里是",k("design/plan.json"));process.exit(1)}'
+      - {id: data, text: 设计稿上每一处会变的文字，都写了取自哪个字段，或者写进了 gaps}
+
+  - id: restore
+    type: stage
+    name: 还原环节
+    goal: 每个画面的还原度都达到 {{inputs.threshold}}，常见屏幕下不溢出、不重叠，点得动
+    accept:
+      - id: bound
+        text: 书名、作者、进度、目标、章节这些内容都从 src/data/library.js 取，改了数据页面会跟着变，没有写死在模板里
+        fix: page
+      - id: works
+        text: 首页点一本书能进它的详情；详情能返回；「调整目标」能打开弹层，能选时长、能关掉；另外两本没有完整资料的书打开详情也不报错
+        fix: page
+      - id: look
+        text: 逐个画面对照设计稿渲染图和实现截图，没有缺块、错位、错图、错色。规格里标「≈」的颜色，用了它指的变量就算对
+        fix: page
+      - {id: merge, text: 还原效果可以接受, by: human, fix: page}
+    nodes:
+      - id: shared
+        type: agent
+        name: 共用部分
+        writes: [src/components/**, src/styles/**]
+        prompt: |
+          照方案 `design/plan.json` 里的 shared 做，后面几页会同时用它们。只做列出来的，一项都没有就直接交卷。
+
+          尺寸和颜色以 `design/<页面>.md` 为准，应用的约定在 `README.md`。
+          样式门禁会查：颜色和字号用变量（对不上的先定义变量）；flex 里不写 gap；不用 aspect-ratio、inset、
+          :has()、:is()、clamp()/min()/max()、dvh。
+        rejectTo: [plan]
+        accept:
+          - {id: done, text: shared 里每一项都做了，参数和方案写的一致}
+          - {id: build, text: 应用能构建, run: node_modules/.bin/vite build --logLevel error --outDir .restore/dist}
+
+      - id: page
+        type: agent
+        name: 还原页面
+        forEach: {items: 'pages#', parallel: 2}
+        writes: ['src/pages/{{item.key}}/**']
+        maxReworks: 3
+        rejectTo: [plan, shared]
+        prompt: |
+          还原「{{item.title}}」，路由 {{item.route}}，写在 `src/pages/{{item.key}}/` 下。别的页面有别人同时在做。
+
+          画面：{{item.screens}}
+          规格：`design/{{item.key}}.md`，每个元素的坐标、字号、颜色、切图都在里面。先看渲染图，再照规格写。
+          方案：`design/plan.json` 里 key 是 {{item.key}} 的那一段，以及 shared。应用的约定在 `README.md`。
+          设计稿只有上面这些。不要去找它的源文件，也不要照抄别处的实现。
+
+          怎么写：
+          - 正常排版，不要按坐标绝对定位。标着「切图=」的直接用那张图，不要自己画。
+          - 规格里 `#dfe9e4→var(--x)≈` 这种带「≈」的，用那个变量就对，不用另外定义颜色。
+          - 内容从 `src/data/library.js` 取。
+          - 主要区块（头部、卡片、列表、底栏）加 `data-restore-block` 属性，本来就叠在别的上面的再加
+            `data-restore-overlap`，多屏检查靠它们认区块。
+          - 样式门禁会查：颜色和字号用变量（对不上的在组件里先定义局部变量）；flex 里不写 gap；不用 aspect-ratio、
+            inset、:has()、:is()、clamp()/min()/max()、dvh。
+
+          写出第一版就自查，看完差异说明再改：
+          ```bash
+          bash .restore/check {{item.key}}
+          ```
+          它会截图、打分，并逐个元素列出和设计稿差多少。不要自己起开发服务。
+        accept:
+          - id: score
+            text: 每个画面的还原度达到 {{inputs.threshold}}，设计稿上的文字都能在页面上找到
+            run: bash .restore/check "$FLOWMAP_ITEM_KEY"
+          - {id: other, text: 数据缺字段、列表为空、文字变长时页面不报错、不撑破}
+
+      - id: gate
+        type: script
+        name: 样式门禁
+        run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/run.sh" check.py gate
+        timeout: 180
+        rejectTo: [page]
+
+      - id: visual
+        type: script
+        name: 还原度
+        desc: 每个画面截图，和设计稿比像素、比每个元素
+        run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/run.sh" check.py visual
+        timeout: 240
+        rejectTo: [page]
+
+      - id: adapt
+        type: script
+        name: 多屏
+        desc: 六种常见屏幕，查溢出、重叠、遮挡
+        run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/run.sh" check.py adapt
+        timeout: 240
+        rejectTo: [page]
+
+      # 放在环节里、验收之前：人工验收时要看的就是它
+      - id: report
+        type: script
+        name: 对照报告
+        run: bash "$FLOWMAP_FLOW_DIR/../ui-restore/steps/run.sh" report.py
+        outputs:
+          - {name: report, path: restore-report.html, desc: 每个画面的设计稿、实现和差异，各种屏幕的拼图}

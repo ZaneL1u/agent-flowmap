@@ -26,10 +26,10 @@ flowmap convert 流程.json 流程.yaml
 
 | 字段 | 说明 |
 |---|---|
-| `format` `id` `name` `description` | `format` 固定为 `flowmap/v1`。`id` 不写时用文件名 |
+| `format` `id` `name` `description` | `format` 固定为 `flowmap/v1`。`id` 不写时用文件名。`description` 写什么时候用这条流程、走完得到什么，[Agent 靠它挑流程](/guide/library) |
 | `goal` | 这件事要达到什么。会出现在每个 Agent 的任务书里 |
 | `accept` | 整条流程的验收标准，在最后一步之后验 |
-| `inputs` | 输入的 JSON Schema，启动时校验 |
+| `inputs` | 输入的 JSON Schema，启动时校验。每个输入写上 `description`：Agent 照它问用户，也会写进任务书 |
 | `outputs` | 哪些产物算这条流程的结果 |
 | `nodes` `edges` | 步骤和连线 |
 | `rework` | 打回后重来的范围：`downstream`（缺省，目标之后的全部）或 `path`（只有目标到打回者之间的） |
@@ -38,12 +38,12 @@ flowmap convert 流程.json 流程.yaml
 
 | 字段 | 说明 |
 |---|---|
-| `id` `name` `desc` | |
+| `id` `name` `desc` | `desc` 只给看图的人看，不进任务书 |
 | `accept` | 验收标准，见下 |
-| `outputs` | `[{name, path, required, schema, desc, allowOld}]`。文件必须是这一轮新写的，除非 `allowOld` |
+| `outputs` | `[{name, path, required, schema, desc, allowOld}]`。文件必须是这一轮新写的，除非 `allowOld`。`desc` 会出现在下游的任务书里 |
 | `join` | 多条入边时 `all`（缺省）还是 `any` |
 | `forEach` | `{items: "产物#/指针" 或 "inputs#/指针", parallel}`，按清单逐项展开，每项一个任务，用 `{{item.字段}}` 取值 |
-| `rejectTo` `maxReworks` | 没通过时能打回哪些步骤；这一步最多被打回几次，超过就问人 |
+| `rejectTo` `maxReworks` | 能退回哪些上游步骤，本环节里没有就往外层找；这一步最多被打回几次，超过就问人 |
 | `timeout` `retries` | 秒；自动重试次数 |
 
 ## 各类步骤
@@ -59,13 +59,16 @@ flowmap convert 流程.json 流程.yaml
 | `FLOWMAP_INPUT_<名字>` | 单个输入 |
 | `FLOWMAP_ITEM` `FLOWMAP_ITEM_KEY` | 逐项展开时手里这一项 |
 | `FLOWMAP_RESULT_FILE` | 可选：把结论写到这里，`{"outcome": "pass" / "rework" / "human", "summary", "route", "issues", "target"}` |
+| `FLOWMAP_FLOW_DIR` | 流程文件所在的目录。流程带着自己的脚本时用它来找：`bash "$FLOWMAP_FLOW_DIR/steps/打分.sh"`。验收标准的 `run` 里也能用 |
 | `FLOWMAP_RUN` `FLOWMAP_TASK` `FLOWMAP_WORKSPACE` | |
 
 **`http`**：`request`（`url` `method` `headers` `body`）、`expect`（缺省 2xx）、`secrets`、`once`。第一个 `outputs` 会存下响应。
 
 **`agent`**：`prompt` 或 `promptFile`、`role` 或 `roleFile`、`reads`（只给它看哪些上游产物）、`writes`（只能改哪些路径）、`readOnly`、`tools`、`verdict`（把关：替别人验收，没过就打回 `rejectTo`）、`model`、`inline`、`maxSubmits`。
 
-**`human`**：`ask`、`show`（给人看哪些产物）、`notify`（只通知，不等答复）。
+不把关的步骤也可以写 `rejectTo`：动手后发现那一步给的结论不成立，执行者能带着证据退回去，不用将就着做，也不用打扰你。
+
+**`human`**：`ask`、`show`（给人看哪些产物，不写时列出上一步的产物）、`notify`（只通知，不等答复）。
 
 **`stage`**：`goal`、`accept`，加上 `nodes` + `edges`，或者 `ref` 引用另一个文件、`with` 传输入。
 

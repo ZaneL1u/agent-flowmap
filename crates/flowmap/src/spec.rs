@@ -396,6 +396,8 @@ impl Graph {
         let down = self.descendants(k);
         self.nodes
             .iter()
+            // 不把关的步骤写 rejectTo，是说上游不成立时退回去，它自己的标准不拿来验别人
+            .filter(|(_, n)| n.kind != "agent" || n.verdict)
             .filter(|(j, n)| down.contains(*j) && n.reject_to.iter().any(|t| t == k))
             .flat_map(|(_, n)| n.accept.iter().map(move |c| (n, c)))
             .filter(|(_, c)| c.fix.as_deref().is_none_or(|f| f == k))
@@ -492,6 +494,7 @@ pub fn load(path: &Path) -> Result<Graph> {
     if top.name.is_empty() {
         top.name.clone_from(&top.id);
     }
+    outward(&mut x.nodes);
     let g = Graph::new(top, x.stages, x.nodes, x.edges);
     if x.bad.is_empty() {
         x.bad = check(&g);
@@ -500,6 +503,39 @@ pub fn load(path: &Path) -> Result<Graph> {
         Ok(g)
     } else {
         Err(Error::Map(x.bad))
+    }
+}
+
+/// 打回目标先在本环节里找，没有就往外一层找：环节里发现外面的结论不成立时，也退得回去。
+fn outward(nodes: &mut IndexMap<String, Node>) {
+    let find = |k: &str| {
+        let mut parts: Vec<&str> = k.split('/').collect();
+        let id = parts.pop()?;
+        while !parts.is_empty() {
+            parts.pop();
+            let near = join(&parts.join("/"), id);
+            if nodes.contains_key(&near) {
+                return Some(near);
+            }
+        }
+        None
+    };
+    let moved: HashMap<String, String> = nodes
+        .values()
+        .flat_map(|n| {
+            let fix = n.accept.iter().filter_map(|c| c.fix.as_ref());
+            n.reject_to.iter().chain(fix)
+        })
+        .filter(|t| !nodes.contains_key(*t))
+        .filter_map(|t| Some((t.clone(), find(t)?)))
+        .collect();
+    for n in nodes.values_mut() {
+        let fix = n.accept.iter_mut().filter_map(|c| c.fix.as_mut());
+        for t in n.reject_to.iter_mut().chain(fix) {
+            if let Some(x) = moved.get(t) {
+                t.clone_from(x);
+            }
+        }
     }
 }
 
@@ -617,7 +653,7 @@ impl Expand {
                 with: with.to_vec(),
                 auto: true,
                 prompt: (by == By::Review).then(|| {
-                    format!("验收「{what}」的成果，判断它有没有达到下面每一条标准。{goal}\n\n每一条都自己动手核实（读成果、运行、构造边界情况），不要因为说明里写了做到就算达到。标准以外的问题，只有确实影响使用才提。")
+                    format!("验收「{what}」的成果，判断它有没有达到下面每一条标准。{goal}\n\n先假定没有达到，再找证据推翻它。每一条都自己动手核实：读成果、运行、构造边界情况。说明里写了做到不算证据；文件存在不等于内容是真的，也不等于已经接上能用。标准以外的问题，只有确实影响使用才提。")
                 }),
                 read_only: by == By::Review,
                 verdict: by == By::Review,
@@ -1248,9 +1284,60 @@ const VAGUE: &[&str] = &[
     "user-friendly",
 ];
 
+/// 怎么跑都会过的命令：写了等于没验。
+static ALWAYS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(true|:|exit 0|echo\b[^|&;]*)\s*$|(\|\||;)\s*(true|:|exit 0)\s*$").unwrap()
+});
+static STEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*\d+[.、)）]").unwrap());
+/// 一步里自证的标准、编号的动作超过这么多，就该拆开了。
+const MANY: usize = 8;
+
+/// 一个 agent 步骤本身写得清不清楚：做到哪、写到哪、一次是不是塞得太多。
+fn lint_agent(k: &str, n: &Node, out: &mut Vec<String>) {
+    if n.outputs.is_empty() && n.writes.is_none() && !n.read_only && !n.verdict {
+        out.push(format!(
+            "{k} 没写会产出什么（outputs）、能改哪里（writes），引擎没法核对它改了什么"
+        ));
+    }
+    if n.accept.iter().filter(|c| c.by == By::Own).count() > MANY
+        || STEP.find_iter(n.prompt.as_deref().unwrap_or("")).count() > MANY
+    {
+        out.push(format!(
+            "{k} 一步里装了太多事，容易漏。拆成几步，或把能用命令判断的标准写成 run"
+        ));
+    }
+    if n.for_each.as_ref().is_some_and(|f| f.parallel > 1) {
+        let own = |p: &String| p.contains("{{item") || p.contains("{{ item");
+        if n.outputs.iter().any(|o| !own(&o.path)) {
+            out.push(format!(
+                "{k} 的几项会写同一个文件，后写的盖掉先写的。在产物路径里带上 {{{{item.key}}}}"
+            ));
+        }
+        if !n.read_only && !n.writes.as_ref().is_some_and(|w| w.iter().all(own)) {
+            out.push(format!(
+                "{k} 有几项同时在做，但能改的路径没有按项分开，可能互相覆盖。在 writes 里带上 {{{{item.key}}}}，或写 parallel: 1"
+            ));
+        }
+    }
+}
+
 /// 不影响运行、但会让验收落空的写法。
 pub fn lint(g: &Graph) -> Vec<String> {
     let mut out = vec![];
+    if g.stages.get("").is_none_or(|s| s.goal.is_none()) {
+        out.push("没有写整条流程的目标（goal），每一步都不知道自己在为什么服务".into());
+    }
+    if g.top.description.trim().is_empty() {
+        out.push("没有写说明（description），流程多了以后 Agent 不知道什么时候用它".into());
+    }
+    if let Some(s) = &g.top.inputs {
+        let named = s["properties"].as_object().into_iter().flatten();
+        for (k, _) in named.filter(|(_, p)| p["description"].as_str().is_none()) {
+            out.push(format!(
+                "输入 {k} 没有说明（description），Agent 不知道该向用户问什么"
+            ));
+        }
+    }
     for (k, s) in &g.stages {
         let at = if k.is_empty() {
             "整条流程"
@@ -1270,7 +1357,16 @@ pub fn lint(g: &Graph) -> Vec<String> {
         }
     }
     for (k, n) in &g.nodes {
+        if n.kind == "agent" && !n.auto {
+            lint_agent(k, n, &mut out);
+        }
         for c in &n.accept {
+            if c.run.as_ref().is_some_and(|r| ALWAYS.is_match(r)) {
+                out.push(format!(
+                    "{k} 的标准「{}」跑的命令怎样都会通过，等于没验",
+                    c.text
+                ));
+            }
             if let Some(w) = VAGUE
                 .iter()
                 .find(|w| c.run.is_none() && c.text.contains(*w))
@@ -1281,11 +1377,12 @@ pub fn lint(g: &Graph) -> Vec<String> {
                 ));
             }
         }
+        // 后面有人能把它打回，就不算没人管
         if n.kind == "agent"
             && !n.auto
             && !n.verdict
             && n.accept.iter().all(|c| c.by == By::Own)
-            && g.judged_later(k).is_empty()
+            && !g.nodes.values().any(|x| x.reject_to.contains(k))
         {
             out.push(format!("{k} 的标准全靠它自己说，没有命令、评审或用户来验"));
         }

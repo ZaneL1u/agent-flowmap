@@ -79,6 +79,8 @@ nodes:
         name: 修复
         reads: [cause]
         maxReworks: 2
+        # 动手后发现根因不对，可以带着证据退回「定位原因」，不用将就着改
+        rejectTo: [locate]
         prompt: |-
           缺陷：{{inputs.issue}}
 

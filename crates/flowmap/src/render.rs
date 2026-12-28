@@ -1,10 +1,11 @@
 //! 把流程图或一次运行画出来：单文件网页（离线可开）、mermaid、终端、验收单。
 
 use crate::brief::who;
-use crate::engine::graph_name;
+use crate::engine::{ctx_of, graph_name};
 use crate::error::Result;
 use crate::spec::{Edge, Graph, Node};
 use crate::store::{Run, Status};
+use crate::tpl::known;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -203,7 +204,9 @@ pub fn report(run: &Run) -> Result<String> {
     let cell = |s: &str| one_line(s, 300).replace('|', "\\|");
     for (level, s) in &g.stages {
         let mut rows = vec![];
+        let mut ctx = json!({"inputs": run.meta.inputs});
         for (k, n) in g.nodes.iter().filter(|(_, n)| &n.level == level) {
+            ctx = ctx_of(run, n, None).unwrap_or(ctx);
             for c in &n.accept {
                 let keys: Vec<&String> = st
                     .accept
@@ -220,7 +223,7 @@ pub fn report(run: &Run) -> Result<String> {
                         "| {} | {} | {} | {} | |",
                         if skip { "–" } else { "·" },
                         cell(&n.name),
-                        cell(&c.text),
+                        cell(&known(&c.text, &ctx)),
                         who(c.by)
                     ));
                 }
@@ -231,7 +234,7 @@ pub fn report(run: &Run) -> Result<String> {
                         "| {m} | {}{} | {} | {} | {e} |",
                         cell(&n.name),
                         cell(item),
-                        cell(&c.text),
+                        cell(&known(&c.text, &ctx)),
                         who(p.by)
                     ));
                 }
@@ -252,7 +255,7 @@ pub fn report(run: &Run) -> Result<String> {
             ),
             String::new(),
         ]);
-        l.extend(s.goal.iter().map(|x| format!("目标：{x}\n")));
+        l.extend(s.goal.iter().map(|x| format!("目标：{}\n", known(x, &ctx))));
         l.extend([
             "| | 步骤 | 标准 | 谁验的 | 证据 |".into(),
             "|---|---|---|---|---|".into(),

@@ -55,6 +55,7 @@ const config = withMermaid({
           { text: '接进你的 Agent', link: '/guide/agents' },
           { text: '看进度', link: '/guide/progress' },
           { text: '写好验收标准', link: '/guide/acceptance' },
+          { text: '管好很多条流程', link: '/guide/library' },
         ],
       },
       {

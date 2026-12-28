@@ -308,6 +308,7 @@ impl Driver<'_> {
             ("FLOWMAP_RUN".into(), run.path()),
             ("FLOWMAP_TASK".into(), tid.into()),
             ("FLOWMAP_WORKSPACE".into(), s(run.work())),
+            ("FLOWMAP_FLOW_DIR".into(), run.flow_dir()),
             ("FLOWMAP_INPUTS".into(), s(&inp)),
             ("FLOWMAP_ARTIFACTS".into(), s(&idx)),
             ("FLOWMAP_RESULT_FILE".into(), s(&res)),

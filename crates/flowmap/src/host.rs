@@ -9,6 +9,7 @@ pub enum Host {
     Cursor,
     Kimi,
     OpenCode,
+    Antigravity,
     Gemini,
 }
 
@@ -18,6 +19,7 @@ const SIGNS: &[(Host, &[&str])] = &[
     (Host::Cursor, &["CURSOR_CONVERSATION_ID", "CURSOR_AGENT"]),
     (Host::Kimi, &["KIMI_CODE_SESSION_ID"]),
     (Host::OpenCode, &["OPENCODE_SESSION_ID", "OPENCODE"]),
+    (Host::Antigravity, &["ANTIGRAVITY_CONVERSATION_ID"]),
     (Host::Gemini, &["GEMINI_CLI"]),
     (Host::Claude, &["CLAUDE_CODE_SESSION_ID", "CLAUDECODE"]),
 ];
@@ -52,6 +54,22 @@ pub fn thread() -> Option<String> {
     var("CODEX_THREAD_ID").or_else(session)
 }
 
+/// 一条命令默认最多等多久（秒）。各家最短 60 秒超时，要赶在它前面返回；
+/// Codex 和 Antigravity 过几秒就把命令转到后台，模型常常不回头看，结果就丢了。
+/// 没等到也不要紧，引擎在后台接着跑，再运行一次 next 就行。
+pub fn patience() -> f64 {
+    match detect() {
+        Some(Host::Antigravity) => 4.0,
+        Some(Host::Codex) => 8.0,
+        _ => 50.0,
+    }
+}
+
+/// 这个宿主能起子 Agent。认不出来的当作不能：那时是主会话自己做，没有谁可等。
+pub fn delegates() -> bool {
+    !matches!(detect(), None | Some(Host::Gemini))
+}
+
 /// 怎么起子 Agent，说到工具名为止：能力弱的模型不用自己去猜。
 pub fn subagent() -> &'static str {
     match detect() {
@@ -60,7 +78,16 @@ pub fn subagent() -> &'static str {
         Some(Host::Cursor) => "用 Task 工具",
         Some(Host::Kimi) => "用 Agent 工具",
         Some(Host::OpenCode) => "用 task 工具",
+        Some(Host::Antigravity) => "用 invoke_subagent（TypeName 填 self）",
         _ => "没有子 Agent 工具，就由你自己一份一份读任务书做完并交卷",
+    }
+}
+
+/// 子 Agent 还在做时怎么等最省事。
+pub fn linger() -> &'static str {
+    match detect() {
+        Some(Host::Codex) => "先用 wait 等它结束，再运行",
+        _ => "再运行一次接着等",
     }
 }
 

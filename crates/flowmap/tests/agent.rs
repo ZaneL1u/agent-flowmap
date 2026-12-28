@@ -87,9 +87,12 @@ fn starting_twice_is_one_run() {
     assert_ne!(one, go(&["-i", "x=2"]), "输入不同就是另一件事");
     assert_ne!(one, go(&["-i", "x=1", "--new"]));
     let f = t.path("map.json");
-    let o = t.run(&["start", f.to_str().unwrap(), "-i", "x=2"], None);
+    let o = t.run(
+        &["start", f.to_str().unwrap(), "-i", "x=2", "--wait", "5"],
+        None,
+    );
     assert!(
-        o.out.starts_with("同一条流程、同样的输入已经在跑"),
+        o.out.starts_with("状态：DO") && o.out.contains("同样的输入已经在跑"),
         "{}",
         o.out
     );
@@ -287,8 +290,8 @@ fn install_is_repeatable_and_keeps_your_settings() {
         assert!(json(&t.path(p).join("hooks.json"))["hooks"][event][0].is_object());
     }
     for p in [".claude", ".agents"] {
-        let s = fs::read_to_string(t.path(p).join("skills/agent-flowmap/SKILL.md")).unwrap();
-        assert!(s.starts_with("---\nname: agent-flowmap\n"));
+        let s = fs::read_to_string(t.path(p).join("skills/run-flowmap-workflow/SKILL.md")).unwrap();
+        assert!(s.starts_with("---\nname: run-flowmap-workflow\n"));
     }
     assert!(go(&["install", "claude", "codex", "cursor"]).contains("已是最新"));
     assert_eq!(fs::read_to_string(&f).unwrap(), one, "装几次都一样");
@@ -543,4 +546,304 @@ fn the_name_printed_for_agents_is_not_used_to_start_the_engine() {
     let n = r.next();
     assert_eq!(n.status, "do", "{}", n.text);
     assert!(n.text.contains("not-on-path/flowmap next"), "{}", n.text);
+}
+
+/// 任务书自己就说得清：哪条流程、给了什么、前面定了什么、用户说过什么。
+#[test]
+fn a_brief_stands_on_its_own() {
+    let t = T::new();
+    let top = json!({
+        "inputs": {"type": "object", "properties": {
+            "who": {"type": "string", "description": "写给谁看"}, "used": {"type": "string"}}},
+        "nodes": [agent("a", json!({"name": "调研", "prompt": "查 {{inputs.used}}", "outputs": [{"name": "a", "path": "a.txt", "desc": "调研记录"}]})),
+                  agent("b", json!({"name": "写稿"})), agent("c", json!({"name": "校对"}))],
+        "edges": ["a -> b", "b -> c"]
+    });
+    let r = t
+        .try_go(top, &["-i", "who=新同事", "-i", "used=价格"])
+        .unwrap();
+    let a = r.next().tasks.remove(0);
+    let b = r.brief(&a);
+    assert!(b.contains("流程「测试」· 做完交给：写稿"), "{b}");
+    assert!(
+        b.contains("who（写给谁看）：新同事") && !b.contains("used"),
+        "{b}"
+    );
+    ok(r.submit(&a, &["--outcome", "human", "--summary", "含税还是不含税？"]));
+    r.next();
+    t.chat(&format!("答复 {} 都按含税价", r.code()));
+    let a = r.next().tasks.remove(0);
+    r.put("a.txt", "x");
+    ok(r.submit(&a, &["--summary", "三家里乙最便宜"]));
+    let b = r.brief(&r.next().tasks[0]);
+    assert!(b.contains("- 调研：三家里乙最便宜"), "{b}");
+    assert!(b.contains("用户在「调研」说过：都按含税价"), "{b}");
+    assert!(b.contains("，调研记录"), "{b}");
+}
+
+/// 子 Agent 没交卷就结束：先拦两次，还是走了就把任务放回去；接连三个都这样才找用户。
+#[test]
+fn a_subagent_that_leaves_without_submitting() {
+    let t = T::new();
+    let r = t.go(json!([agent("a", json!({}))]), json!([]));
+    let leave = |who: &str, first: &str| {
+        let f = t.path(&format!("{who}.jsonl"));
+        std::fs::write(&f, json!({"text": first}).to_string()).unwrap();
+        let d = json!({"session_id": "s1", "cwd": t.path(""), "agent_id": who, "agent_transcript_path": f});
+        let v = t.hook("substop", d);
+        // 一秒内再来一次会当成同一个 hook 装了两份；把记下的时间拨回去，不用真等
+        for f in fs::read_dir(r.dir.join("tasks/a-1")).into_iter().flatten() {
+            let f = f.unwrap().path();
+            if f.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("stop-")
+            {
+                let mut m = json(&f);
+                m["at"] = json!(0);
+                fs::write(&f, m.to_string()).unwrap();
+            }
+        }
+        v
+    };
+    let n = r.next();
+    let order = |n: &str| {
+        let l = n.lines().find(|l| l.contains("brief.md")).unwrap();
+        l.split('`').nth(1).unwrap().to_string()
+    };
+    let say = order(&n.text);
+    assert_eq!(leave("other", "看看天气"), Value::Null);
+    assert_eq!(
+        leave("lead", &format!("flowmap next /x\n{say}")),
+        Value::Null,
+        "带着流程走的子 Agent 不归这里管"
+    );
+    for k in 1..=3 {
+        let who = format!("w{k}");
+        for _ in 0..2 {
+            let v = leave(&who, &say);
+            assert!(v["reason"].as_str().unwrap().contains("还没有交卷"), "{v}");
+        }
+        assert_eq!(leave(&who, &say), Value::Null, "提醒过两次就放它走");
+        let n = r.next();
+        if k < 3 {
+            assert!(n.status == "do" && n.text.contains("新的"), "{}", n.text);
+            assert!(r.brief("a#1").contains("可能有它的半成品"));
+        } else {
+            assert!(
+                n.status == "ask" && n.text.contains("连续派了 3 次"),
+                "{}",
+                n.text
+            );
+        }
+    }
+}
+
+/// 交卷被退回的原因写进任务书：中途换了人，接手的不用从头踩一遍。
+#[test]
+fn a_rejection_is_kept_for_whoever_takes_over() {
+    let t = T::new();
+    let r = t.go(json!([agent("a", json!({"maxSubmits": 2}))]), json!([]));
+    let a = r.next().tasks.remove(0);
+    assert!(r.submit(&a, &[]).unwrap_err().contains("缺少产物"));
+    assert!(r.brief(&a).contains("最近一次交卷被退回的原因"));
+    assert!(r.submit(&a, &[]).unwrap().contains("STOPPED"));
+    r.next();
+    t.chat(&format!("答复 {} 就写一行", r.code()));
+    let b = r.brief(&r.next().tasks[0]);
+    assert!(
+        b.contains("上次没做成的原因") && b.contains("缺少产物 a") && b.contains("就写一行"),
+        "{b}"
+    );
+}
+
+/// Antigravity 的字段、回答格式、装到哪都和别家不同；多一个不认识的字段，整个回答会被丢掉。
+#[test]
+fn antigravity_speaks_its_own_format() {
+    let mut t = T::new();
+    t.env.push(("CLAUDE_CODE_SESSION_ID".into(), String::new()));
+    t.env
+        .push(("ANTIGRAVITY_CONVERSATION_ID".into(), "g1".into()));
+    let r = t.go(json!([agent("a", json!({}))]), json!([]));
+    let n = r.next();
+    assert!(n.text.contains("invoke_subagent"), "{}", n.text);
+    let base = |id: &str, more: Value| {
+        let mut d = json!({"conversationId": id, "rootConversationId": "g1", "workspacePaths": [t.path("")], "cwd": t.path("")});
+        d.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        d
+    };
+    let end = |why: &str, idle: bool| json!({"terminationReason": why, "fullyIdle": idle, "executionNum": 1});
+    let none = json!({});
+    assert_eq!(t.hook("stop", base("g1", end("USER_CANCELED", true))), none);
+    assert_eq!(t.hook("stop", base("g1", end("NO_TOOL_CALL", false))), none);
+    let v = t.hook("stop", base("g1", end("NO_TOOL_CALL", true)));
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert!(
+        keys == ["decision", "reason"] && v["decision"] == "continue",
+        "{v}"
+    );
+
+    let v = t.hook("session", base("g1", json!({})));
+    assert!(v.to_string().contains("还在进行"), "{v}");
+    assert_eq!(
+        t.hook("session", base("g2", json!({}))),
+        none,
+        "不能叫子 Agent 去推进流程"
+    );
+
+    // 子 Agent 收工也走 Stop，按没交卷处理
+    let log = t.path("sub.jsonl");
+    let say = n.text.lines().find(|l| l.contains("brief.md")).unwrap();
+    fs::write(&log, say.split('`').nth(1).unwrap()).unwrap();
+    let mut d = base("g2", end("NO_TOOL_CALL", true));
+    d["transcriptPath"] = json!(log);
+    let v = t.hook("stop", d);
+    assert!(v["reason"].as_str().unwrap().contains("还没有交卷"), "{v}");
+
+    let call = |name: &str, args: Value| {
+        t.hook(
+            "pretool",
+            base(
+                "g1",
+                json!({"toolCall": {"id": "1", "name": name, "args": args}}),
+            ),
+        )
+    };
+    let v = call(
+        "run_command",
+        json!({"CommandLine": "flowmap decide x abcd"}),
+    );
+    assert_eq!(v["decision"], "deny");
+    let v = call(
+        "edit_file",
+        json!({"TargetFile": "/w/.flowmap/runs/r/state.json"}),
+    );
+    assert_eq!(v["decision"], "deny");
+    assert_eq!(
+        call("run_command", json!({"CommandLine": "flowmap next"})),
+        none
+    );
+
+    ok(r.submit("a#1", &["--outcome", "human", "--summary", "选哪个？"]));
+    assert!(r.next().text.contains("在聊天里回复"));
+    let word = format!("答复 {} 选甲", r.code());
+    let tell = |n: u32, who: &str| {
+        t.hook(
+            "prompt",
+            base(who, json!({"invocationNum": n, "lastUserInput": word})),
+        )
+    };
+    assert_eq!(tell(1, "g1"), none, "同一句话后面几次调用不再处理");
+    assert_eq!(tell(0, "g2"), none, "子 Agent 收到的话不是用户说的");
+    let v = tell(0, "g1");
+    let said = v["injectSteps"][0]["systemMessage"]["systemMessage"].as_str();
+    assert!(said.unwrap().contains("已记录"), "{v}");
+
+    fs::create_dir_all(t.path(".git")).unwrap();
+    let f = t.path(".agents/hooks.json");
+    fs::create_dir_all(t.path(".agents")).unwrap();
+    fs::write(&f, r#"{"mine":{"Stop":[]}}"#).unwrap();
+    assert_eq!(t.run(&["install", "antigravity"], None).code, 0);
+    let v = json(&f);
+    assert!(v["mine"].is_object() && v["flowmap"]["Stop"][0]["command"].is_string());
+    assert_eq!(
+        v["flowmap"]["PreToolUse"][0]["matcher"],
+        "run_command|write_file|edit_file|invoke_subagent"
+    );
+    assert!(
+        t.run(&["install", "antigravity"], None)
+            .out
+            .contains("已是最新")
+    );
+    t.run(&["uninstall", "antigravity"], None);
+    assert_eq!(json(&f), json!({"mine": {"Stop": []}}));
+}
+
+/// Cursor 在用户说话的那一刻只认放行和拦下。没记上时要让用户看见。
+#[test]
+fn cursor_approval_answers_in_its_format() {
+    let mut t = T::new();
+    t.env.push(("CURSOR_CONVERSATION_ID".into(), "c1".into()));
+    let r = t.go(
+        json!([{"id": "h", "type": "human", "ask": "行吗"}]),
+        json!([]),
+    );
+    r.next();
+    let c = r.code();
+    let tell = |s: String| {
+        t.hook("prompt", json!({"cursor_version": "3", "conversation_id": "c1", "workspace_roots": [t.path("")], "prompt": s}))
+    };
+    let v = tell(format!("重试 {c}"));
+    assert!(
+        v["continue"] == false && v["user_message"].as_str().unwrap().contains("没记上"),
+        "{v}"
+    );
+    assert_eq!(tell(format!("批准 {c}")), json!({"continue": true}));
+    assert_eq!(r.next().status, "ok");
+}
+
+/// 流程多了以后，按名字用：列得出来，起得来，坏的那个不影响别的。
+#[test]
+fn a_library_of_flows() {
+    let t = T::new();
+    fs::create_dir_all(t.path(".git")).unwrap();
+    let run = |a: &[&str]| t.run(a, None);
+    assert!(run(&["list"]).out.contains("还没有流程"));
+    let o = run(&["new", "写周报"]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert_eq!(run(&["new", "写周报"]).code, 2, "不覆盖已有的");
+    let c = run(&["check", "--strict"]);
+    assert!(
+        c.code == 0 && !c.out.contains('?'),
+        "模板自己要过得了检查：{}",
+        c.out
+    );
+    let l = run(&["list"]).out;
+    assert!(
+        l.contains("写周报（flows/写周报.yaml）") && l.contains("topic（必填，要做的是什么）"),
+        "{l}"
+    );
+    let o = run(&["start", "写周报", "-i", "topic=本周", "--no-wait"]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    fs::write(t.path("flows/bad.yaml"), "format: flowmap/v1\nnodes: []\n").unwrap();
+    let l = run(&["list"]).out;
+    assert!(l.contains("✗ bad") && l.contains("写周报（"), "{l}");
+    let c = run(&["check", "flows"]);
+    assert!(
+        c.code == 2 && c.out.contains("共 2 个：1 个用不了"),
+        "{}",
+        c.out
+    );
+    let e = run(&["start", "没有这个"]).err;
+    assert!(e.contains("现有的：") && e.contains("写周报"), "{e}");
+}
+
+/// Codex 给子 Agent 派活时触发的是“用户说话”那个 hook，正好用来确认有人接手。
+#[test]
+fn a_codex_subagent_is_seen_when_it_starts() {
+    let mut t = T::new();
+    t.env.push(("CODEX_SESSION_ID".into(), "m".into()));
+    t.env.push(("CODEX_THREAD_ID".into(), "m".into()));
+    let r = t.go(json!([agent("a", json!({}))]), json!([]));
+    let n = r.next();
+    let l = n.text.lines().find(|l| l.contains("brief.md")).unwrap();
+    let say = l.split('`').nth(1).unwrap();
+    let cwd = t.path("");
+    t.hook(
+        "prompt",
+        json!({"session_id": "m", "cwd": cwd, "agent_id": "w", "prompt": "别的事"}),
+    );
+    assert_eq!(r.next_in("0.3").status, "do");
+    t.hook(
+        "prompt",
+        json!({"session_id": "m", "cwd": cwd, "agent_id": "w", "prompt": say}),
+    );
+    let n = r.next_in("0.3");
+    assert!(
+        n.status == "working" && n.text.contains("先用 wait 等它结束"),
+        "{}",
+        n.text
+    );
 }

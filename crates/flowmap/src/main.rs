@@ -3,7 +3,7 @@ use flowmap::engine::{self, Decision, Start, Submit};
 use flowmap::error::{Error, Result, refuse};
 use flowmap::install::{self, Agent, Scope};
 use flowmap::store::{Issue, Run, Status, all_runs, dump, find, latest};
-use flowmap::{brief, driver, hooks, progress, render, spec};
+use flowmap::{driver, hooks, host, library, progress, render, spec, turn};
 use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -22,10 +22,6 @@ struct Cli {
     c: Option<Cmd>,
 }
 
-/// 命令的默认等待时间。各家 Agent 的命令最短 60 秒超时，要赶在它前面返回；
-/// 没等到也不要紧，引擎在后台接着跑，再运行一次 next 就行。
-const WAIT: f64 = 50.0;
-
 #[derive(Args)]
 struct StartArgs {
     map: PathBuf,
@@ -43,7 +39,7 @@ struct StartArgs {
     /// 无人值守：用这条命令做 agent 节点，任务书从标准输入给它
     #[arg(long)]
     agent_cmd: Option<String>,
-    #[arg(long, default_value_t = WAIT)]
+    #[arg(long, default_value_t = host::patience())]
     wait: f64,
     #[arg(long)]
     no_wait: bool,
@@ -64,9 +60,14 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// 有哪些流程可以用，各要什么输入
+    List,
+    /// 从模板新建一个流程（写进 flows/）
+    New { name: String },
     /// 检查流程图，一次列出全部问题
     Check {
-        map: PathBuf,
+        /// 文件、目录或流程名，可以写多个；不写就检查全部
+        maps: Vec<PathBuf>,
         /// 有提醒也算不通过
         #[arg(long)]
         strict: bool,
@@ -80,7 +81,7 @@ enum Cmd {
     #[command(alias = "continue")]
     Next {
         run: Option<String>,
-        #[arg(long, default_value_t = WAIT)]
+        #[arg(long, default_value_t = host::patience())]
         wait: f64,
         #[arg(long)]
         json: bool,
@@ -217,8 +218,12 @@ fn inputs(a: &StartArgs) -> Result<Map<String, Value>> {
     Ok(d)
 }
 
-fn show(run: &Run, wait: f64, as_json: bool) -> Result<u8> {
-    let t = brief::next(run, wait)?;
+/// `note`：只有 `start` 要多交代的几句。放在状态后面，第一行永远是状态。
+fn show(run: &Run, wait: f64, as_json: bool, note: &str) -> Result<u8> {
+    let mut t = turn::next(run, wait)?;
+    if !note.is_empty() {
+        t.body = format!("{note}\n\n{}", t.body);
+    }
     if as_json {
         let mut o = render::slim(run)?;
         o.insert("status".into(), json!(t.status));
@@ -283,31 +288,65 @@ fn say(r: Result<String>) -> Result<u8> {
     Ok(0)
 }
 
+fn check(maps: &[PathBuf], strict: bool) -> Result<u8> {
+    let (mut bad, mut warn) = (0, 0);
+    for map in maps {
+        let g = match spec::load(map) {
+            Ok(g) => g,
+            Err(e) if maps.len() == 1 => return Err(e),
+            Err(e) => {
+                println!("✗ {}\n{e}", map.display());
+                bad += 1;
+                continue;
+            }
+        };
+        let n = g.nodes.values().map(|n| n.accept.len()).sum::<usize>();
+        println!(
+            "✓ {}：{} 个节点、{} 条边、{n} 条验收标准",
+            engine::graph_name(&g),
+            g.real().count(),
+            g.edges.len()
+        );
+        for (k, v) in &g.unbound() {
+            println!("! {k} 依赖 {v}，运行前要接上");
+        }
+        let w = spec::lint(&g);
+        for x in &w {
+            println!("? {x}");
+        }
+        warn += usize::from(!w.is_empty());
+    }
+    if maps.len() > 1 {
+        println!("\n共 {} 个：{bad} 个用不了，{warn} 个有提醒", maps.len());
+    }
+    Ok(if bad > 0 {
+        2
+    } else {
+        u8::from(strict && warn > 0)
+    })
+}
+
 fn go(c: Cmd) -> Result<u8> {
     match c {
-        Cmd::Check { map, strict } => {
-            let g = spec::load(&map)?;
-            let n = g.nodes.values().map(|n| n.accept.len()).sum::<usize>();
-            println!(
-                "✓ {}：{} 个节点、{} 条边、{n} 条验收标准",
-                engine::graph_name(&g),
-                g.real().count(),
-                g.edges.len()
-            );
-            for (k, v) in &g.unbound() {
-                println!("! {k} 依赖 {v}，运行前要接上");
-            }
-            let w = spec::lint(&g);
-            for x in &w {
-                println!("? {x}");
-            }
-            Ok(u8::from(strict && !w.is_empty()))
+        Cmd::List => {
+            println!("{}", library::list());
+            Ok(0)
         }
+        Cmd::New { name } => {
+            let f = library::create(&name)?;
+            println!(
+                "{}\n改好以后运行：{}",
+                f.display(),
+                engine::cmd(&["check", &f.display().to_string()])
+            );
+            Ok(0)
+        }
+        Cmd::Check { maps, strict } => check(&library::expand(&maps)?, strict),
         Cmd::Schema { map } => {
             println!(
                 "{}",
                 dump(
-                    &spec::load(&map)?
+                    &spec::load(&library::resolve(&map)?)?
                         .top
                         .inputs
                         .unwrap_or(json!({"type": "object"}))
@@ -323,25 +362,23 @@ fn go(c: Cmd) -> Result<u8> {
                 agent_cmd: a.agent_cmd.clone(),
                 anew: a.new,
             };
-            let (run, again) = engine::start(&a.map, s)?;
-            if again && !a.no_wait && !a.json {
-                println!("同一条流程、同样的输入已经在跑，接着那一次（要另开一次加 --new）。\n");
-            }
+            let (run, again) = engine::start(&library::resolve(&a.map)?, s)?;
             if a.no_wait {
                 println!("{}", run.path());
                 return Ok(0);
             }
-            if !a.json {
-                let own = if a.workspace.is_none() {
-                    "（没有写 -w，所以新建了一个空的。想在现有项目里做：stop 这次，再用 -w 指定目录重新开始）"
-                } else {
-                    ""
-                };
-                println!("工作目录：{}{own}\n", run.work().display());
+            let mut note = format!("工作目录：{}", run.work().display());
+            if a.workspace.is_none() {
+                note += "（没有写 -w，所以新建了一个空的。想在现有项目里做：stop 这次，再用 -w 指定目录重新开始）";
             }
-            show(&run, a.wait, a.json)
+            if again {
+                note += "\n同一条流程、同样的输入已经在跑，接着那一次（要另开一次加 --new）。";
+            }
+            show(&run, a.wait, a.json, &note)
         }
-        Cmd::Next { run, wait, json } => show(&run.map_or_else(latest, |r| find(&r))?, wait, json),
+        Cmd::Next { run, wait, json } => {
+            show(&run.map_or_else(latest, |r| find(&r))?, wait, json, "")
+        }
         Cmd::Submit {
             run,
             task,
@@ -391,7 +428,7 @@ fn go(c: Cmd) -> Result<u8> {
                 );
             }
             let run = find(&run)?;
-            println!("{}", brief::asks(&run, &run.state()?, true));
+            println!("{}", turn::asks(&run, &run.state()?, true));
             let code = code.map_or_else(|| ask("代码："), Ok)?;
             let word = action.map_or_else(|| ask("决定（批准/打回/继续/答复/重试/终止）："), Ok)?;
             let Some(action) = hooks::verb(&word) else {
@@ -466,13 +503,16 @@ fn go(c: Cmd) -> Result<u8> {
             format,
         } => {
             let src = Path::new(&target);
+            // 名字既可能是流程，也可能是一次运行；是运行就画运行
+            let named = find(&target).is_err().then(|| library::resolve(src));
+            let src = named.transpose()?.unwrap_or(src.into());
             let run = if src.is_file() {
                 None
             } else {
                 Some(find(&target)?)
             };
             let g = if run.is_none() {
-                spec::load(src)?
+                spec::load(&src)?
             } else {
                 spec::Graph::default()
             };

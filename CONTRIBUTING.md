@@ -27,6 +27,7 @@ CI 会检查下面这些，本地先跑一遍：
 | 格式和规范 | `cargo fmt --all`、`cargo clippy --all-targets` | `bun run lint:fix` |
 | 类型 | | `bun run typecheck` |
 | 测试 | `cargo test` | `bun run test` |
+| 示例流程 | `cargo run -- check examples --strict` | |
 | 构建 | `cargo build --release` | `bun run build` |
 
 - Rust 用 rustfmt 的默认格式，打开了 clippy 的 pedantic。关掉的几条和原因写在根目录的 `Cargo.toml` 里；个别地方要放行，就地写 `#[expect(…, reason = "…")]`。

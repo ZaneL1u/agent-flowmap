@@ -14,6 +14,7 @@ use crate::store::{
     home, now, slug, task_slug, write,
 };
 use crate::tpl::{artifacts, deep, render, text};
+use crate::turn;
 use crate::work::{self, tail};
 use indexmap::IndexMap;
 use serde::Deserialize;
@@ -26,16 +27,26 @@ use std::path::{Path, PathBuf};
 const MAX_SUBMITS: u32 = 6;
 pub const BLANK: &str = "<写证据：看了什么、跑了什么、结果是什么>";
 
+/// 打印给 Agent 看的命令名。PATH 里找得到自己就只写名字：短，不容易抄错，也对得上宿主的放行规则。
 pub fn bin() -> String {
-    std::env::var("FLOWMAP_BIN")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .map(|p| p.display().to_string())
-        })
-        .unwrap_or_else(|| "flowmap".into())
+    let set = std::env::var("FLOWMAP_BIN").ok().filter(|s| !s.is_empty());
+    set.unwrap_or_else(|| match std::env::current_exe() {
+        Ok(p) if !on_path(&p) => p.display().to_string(),
+        _ => "flowmap".into(),
+    })
+}
+
+/// 直接敲 `flowmap`，跑起来的是不是这一个。
+pub fn on_path(me: &Path) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let first = std::env::split_paths(&path)
+        .map(|d| d.join("flowmap"))
+        .find(|f| f.is_file());
+    first
+        .and_then(|f| f.canonicalize().ok())
+        .is_some_and(|f| me.canonicalize().is_ok_and(|m| m == f))
 }
 
 pub fn quote(s: &str) -> String {
@@ -143,7 +154,16 @@ pub fn start(path: &Path, a: Start) -> Result<(Run, bool)> {
     }
     let runs = base.canonicalize()?.join("runs");
     let id = match a.name {
-        Some(n) if slug(n) != n || n.is_empty() => return refuse(format!("运行名不合法：{n}")),
+        Some(n) if slug(n) != n || n.is_empty() => {
+            return refuse(format!(
+                "运行名不合法：{n}。只能用文字、数字和 . _ -，比如 --name {}",
+                if slug(n).is_empty() {
+                    "try-1".into()
+                } else {
+                    slug(n)
+                }
+            ));
+        }
         Some(n) if runs.join(n).exists() => {
             return refuse(format!(
                 "运行 {n} 已存在，换个名字，或用 {} 继续",
@@ -309,6 +329,27 @@ fn new_task(st: &mut State, key: &str, kind: &str, item: Option<&str>) -> String
     tid
 }
 
+/// 往上找离得最近的产物。人工步骤没写给用户看什么时用它：光问“可以吗”，用户不知道要看哪个文件。
+fn made_before(g: &Graph, st: &State, key: &str) -> Vec<String> {
+    let mut level: Vec<&String> = g.into(key).map(|e| &e.from).collect();
+    let mut seen: HashSet<&String> = level.iter().copied().collect();
+    while !level.is_empty() {
+        let found: Vec<String> = st
+            .artifacts
+            .iter()
+            .filter(|(_, a)| level.contains(&&a.node))
+            .map(|(n, _)| n.clone())
+            .take(5)
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+        let up = level.iter().flat_map(|k| g.into(k)).map(|e| &e.from);
+        level = up.filter(|k| seen.insert(k)).collect();
+    }
+    vec![]
+}
+
 /// 节点就绪 → 建任务。返回新任务。
 pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
     let (g, node) = (run.g(), &run.g().nodes[key]);
@@ -338,7 +379,11 @@ pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
                 "approval",
                 ask,
                 Wait {
-                    show: node.show.clone(),
+                    show: if node.show.is_empty() {
+                        made_before(g, st, key)
+                    } else {
+                        node.show.clone()
+                    },
                     ..Wait::default()
                 },
             );
@@ -356,10 +401,15 @@ pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
         ns.items.take().unwrap_or_default(),
     );
     let slot = |k: &String| {
+        let x = old.swap_remove(k).unwrap_or_default();
         if keep.contains(k) {
-            old.swap_remove(k).unwrap_or_default()
+            x
         } else {
-            Slot::default()
+            // 用户答复过的不能丢，否则返工时会把同一个问题再问一遍
+            Slot {
+                answer: x.answer,
+                ..Slot::default()
+            }
         }
     };
     let mut slot = slot;
@@ -569,6 +619,8 @@ pub fn rework(
             reworks: n.reworks,
             started: n.started.take(),
             items: n.items.take().filter(|_| k == target),
+            answer: n.answer.take(),
+            past: std::mem::take(&mut n.past),
             ..Slot::default()
         };
     }
@@ -587,11 +639,20 @@ pub fn rework(
     for (k, v) in split {
         let n = &mut st.nodes[&k];
         n.reworks += 1;
+        let from = by;
         let by = who.map_or_else(
             || format!("「{}」没通过，第 {} 次", g.nodes[by].name, n.reworks),
             String::from,
         );
-        n.feedback = Some(Feedback { by, issues: v });
+        let f = Feedback {
+            by,
+            from: from.into(),
+            issues: v,
+        };
+        if !f.issues.is_empty() {
+            n.past.push(f.clone());
+        }
+        n.feedback = Some(f);
     }
     let reset: Vec<&String> = g.real().filter(|k| keys.contains(*k)).collect();
     st.event(
@@ -659,7 +720,8 @@ fn finish_ok(run: &Run, st: &mut State, key: &str, routes: Vec<String>, summary:
         json!({"node": key, "summary": summary, "routes": routes}),
     );
     let n = &mut st.nodes[key];
-    (n.ended, n.summary, n.routes, n.feedback) = (Some(now()), Some(summary), routes, None);
+    (n.ended, n.summary, n.routes) = (Some(now()), Some(summary), routes);
+    (n.feedback, n.trouble) = (None, None);
     sched::succeed(run.g(), st, key, d);
 }
 
@@ -780,6 +842,7 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
                 "task.retry",
                 json!({"task": tid, "tries": n, "error": r.summary}),
             );
+            st.slot(&key, item).trouble = Some(tail(&r.summary, 1500));
             match item {
                 None => sched::reset(run.g(), st, &HashSet::from([key])),
                 Some(_) => st.slot(&key, item).status = Status::Pending,
@@ -857,6 +920,7 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
     if item.is_some() {
         let s = st.slot(&key, item);
         (s.status, s.summary, s.routes) = (Status::Ok, Some(brief), r.routes);
+        s.trouble = None;
         settle_items(run, st, &key);
     } else {
         finish_ok(run, st, &key, r.routes, brief);
@@ -933,6 +997,9 @@ pub struct Submit {
 
 pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
     let st = run.state()?;
+    // 任务书的路径里是目录名（plan-1），编号是 plan#1：照着路径抄过来的也认
+    let known = st.tasks.keys().find(|k| *k == tid || task_slug(k) == tid);
+    let tid = known.map_or(tid, |k| k.as_str());
     let Some(t) = st.tasks.get(tid).filter(|t| t.kind == "agent") else {
         return refuse(format!(
             "没有任务 {tid}。用 {} 看现在该做什么",
@@ -961,16 +1028,31 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
     match s.outcome.as_str() {
         "human" => {}
         "pass" | "rework" => {
-            if !node.verdict && (s.outcome == "rework" || !s.issues.is_empty()) {
+            // 不把关的步骤只有一种理由往回退：上游给的东西不成立。写了 rejectTo 才行
+            let refute = !node.verdict && s.outcome == "rework" && !node.reject_to.is_empty();
+            if !node.verdict && !refute && (s.outcome == "rework" || !s.issues.is_empty()) {
                 bad.push(
                     "这个节点不负责把关，不能要求返工；做不下去请用 --outcome human 问用户".into(),
+                );
+            }
+            if refute && s.issues.iter().all(|i| i.detail.trim().chars().count() < 6) {
+                bad.push(
+                    "往回退要用 --issues 写清哪里不成立、证据是什么：[{\"title\": \"…\", \"detail\": \"…\"}]"
+                        .into(),
                 );
             }
             let labs = sched::labels(g, key);
             if s.routes.iter().any(|r| !labs.contains(r)) {
                 bad.push(format!("路由标签只能是 {labs:?}"));
             }
-            let want: Vec<&Criterion> = node.accept.iter().filter(|c| c.by != By::Check).collect();
+            let want: Vec<&Criterion> = node
+                .accept
+                .iter()
+                .filter(|c| c.by != By::Check && !refute)
+                .collect();
+            if refute {
+                s.accept = None;
+            }
             let got = answers(&want, s.accept.take(), node.verdict, &mut bad);
             for (c, a) in &got {
                 proofs.push((c.id.clone(), a.ok, c.by, a.evidence.clone()));
@@ -988,7 +1070,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                         .extend(a.items.iter().map(|i| one(Some(i.clone()))));
                 }
             }
-            if s.outcome == "rework" && s.issues.is_empty() {
+            if s.outcome == "rework" && s.issues.is_empty() && !refute {
                 bad.push("要求返工，但每条标准都写了达到，也没有用 --issues 列出别的问题".into());
             }
             bad.extend(check_writes(run, &st, tid, node, &ctx)?);
@@ -1014,7 +1096,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                     bad.push(e.to_string());
                 }
             }
-            if bad.is_empty() {
+            if bad.is_empty() && !refute {
                 // 前面都合格了才花时间跑命令
                 let (ran, failed) = run_checks(run, tid, node, &ctx, HashMap::new())?;
                 proofs.extend(ran);
@@ -1056,14 +1138,22 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
             return apply(run, st, tid, d, &ctx).map(|()| Ok(true));
         }
         t.rejects += 1;
+        t.taken = true;
+        t.problems.clone_from(&bad);
         let n = t.rejects;
         st.event(
             "submit.rejected",
             json!({"task": tid, "times": n, "problems": bad}),
         );
         if n < node.max_submits.unwrap_or(MAX_SUBMITS) {
+            // 交卷的人要是中途没了，接手的读到的任务书里有这些原因
+            write(
+                &run.task_dir(tid).join("brief.md"),
+                &brief::write_brief(run, st, tid)?,
+            )?;
             return Ok(Ok(false));
         }
+        st.slot(key, item).trouble = Some(tail(&bad.join("\n"), 1500));
         let t = &mut st.tasks[tid];
         (t.open, t.ended, t.outcome) = (false, Some(epoch()), Some("stuck".into()));
         hold(
@@ -1099,6 +1189,65 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
     }
 }
 
+/// 看见有子 Agent 带着这些任务起来了：`said` 是派活时说的话。
+pub fn taken(run: &Run, said: &str) -> Result<()> {
+    let st = run.state()?;
+    let mine: Vec<&String> = st
+        .tasks
+        .iter()
+        .filter(|(k, t)| t.open && !t.taken && said.contains(&turn::order(run, k)))
+        .map(|(k, _)| k)
+        .collect();
+    if mine.is_empty() {
+        return Ok(());
+    }
+    run.tx(|s| {
+        for k in &mine {
+            s.tasks[*k].taken = true;
+            s.event("task.taken", json!({"task": k}));
+        }
+        Ok(())
+    })
+}
+
+const MAX_DROPS: u32 = 3;
+
+/// 领了任务的子 Agent 没交卷就结束了：重新派一次；接连几个都这样，就不是换一个能解决的，请用户看。
+pub fn dropped(run: &Run, tid: &str) -> Result<()> {
+    run.tx(|st| {
+        let t = &mut st.tasks[tid];
+        if !t.open || t.handed.is_none() {
+            return Ok(());
+        }
+        (t.handed, t.taken) = (None, false);
+        t.dropped += 1;
+        let (n, key, item) = (t.dropped, t.node.clone(), t.item.clone());
+        st.event("task.dropped", json!({"task": tid, "times": n}));
+        if n < MAX_DROPS {
+            return write(
+                &run.task_dir(tid).join("brief.md"),
+                &brief::write_brief(run, st, tid)?,
+            );
+        }
+        let t = &mut st.tasks[tid];
+        (t.open, t.ended, t.outcome) = (false, Some(epoch()), Some("dropped".into()));
+        let why = format!(
+            "{} 连续派了 {n} 次，每次都没交卷就结束了。看看任务是不是太大，或者缺了什么",
+            run.g().nodes[&key].name
+        );
+        hold(
+            run,
+            st,
+            &key,
+            item.as_deref(),
+            "question",
+            why,
+            Wait::default(),
+        );
+        Ok(())
+    })
+}
+
 /// 交卷通过之后怎么办，取决于交卷的是谁。认得出来就只说一种，免得它挑错。
 fn accepted(run: &Run, node: &Node) -> String {
     let done = "ACCEPTED。这个任务结束了，不用再交。";
@@ -1110,6 +1259,10 @@ fn accepted(run: &Run, node: &Node) -> String {
         Some(true) => format!("{done}\n{stop}。"),
         Some(false) => format!("{done}\n{go}"),
         None if node.inline => format!("{done}\n{go}"),
+        // 能起子 Agent 的宿主里，交这种卷的几乎都是子 Agent。推进的命令主会话手里已经有了，这里不再印
+        None if host::delegates() => format!(
+            "{done}\n{stop}。\n（如果你是带着流程走的主会话：照上一次 next 输出里的「然后」继续）"
+        ),
         None => format!(
             "{done}\n你收到的第一句话是「读 …/brief.md，照它做完并交卷」：{stop}。\n否则你是带着流程走的主会话：{go}"
         ),
@@ -1176,6 +1329,7 @@ pub fn run_checks(
         ("FLOWMAP_TASK".into(), tid.into()),
         ("FLOWMAP_RUN".into(), run.path()),
         ("FLOWMAP_WORKSPACE".into(), run.work().display().to_string()),
+        ("FLOWMAP_FLOW_DIR".into(), run.flow_dir()),
     ]);
     for (k, v) in ctx["inputs"].as_object().into_iter().flatten() {
         env.insert(input_var(k), text(v));
@@ -1402,6 +1556,7 @@ pub fn retry(run: &Run, key: &str) -> Result<String> {
             let n = &mut st.nodes[k];
             *n = Slot {
                 reworks: n.reworks,
+                past: std::mem::take(&mut n.past),
                 feedback: n.feedback.take(),
                 answer: n.answer.take(),
                 ..Slot::default()

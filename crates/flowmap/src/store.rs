@@ -43,6 +43,11 @@ impl Status {
     }
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde 要求传引用")]
+fn none(n: &u32) -> bool {
+    *n == 0
+}
+
 /// 一个问题：打回时带给返工的人。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -68,6 +73,15 @@ impl Issue {
         }
     }
 
+    /// 说的是不是同一件事：同一条标准、同一项；没有对应标准的看标题。
+    pub fn same(&self, o: &Issue) -> bool {
+        self.item == o.item
+            && match (&self.criterion, &o.criterion) {
+                (Some(a), Some(b)) => a == b,
+                _ => self.title == o.title,
+            }
+    }
+
     pub fn line(&self) -> String {
         if self.detail.is_empty() {
             format!("- {}", self.title)
@@ -80,6 +94,9 @@ impl Issue {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feedback {
     pub by: String,
+    /// 是哪个节点打回的；用户打回时是人工验收那一步
+    #[serde(default)]
+    pub from: String,
     pub issues: Vec<Issue>,
 }
 
@@ -102,6 +119,12 @@ pub struct Slot {
     pub routes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feedback: Option<Feedback>,
+    /// 历次被打回的原因，最近的在最后。返工时一起交代，免得改好一条又弄坏一条
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<Feedback>,
+    /// 上一个任务没做成的原因，写进下一个的任务书
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -131,7 +154,16 @@ pub struct Task {
     pub summary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub handed: Option<String>,
+    /// 真有人接手了：看见子 Agent 起来，或者它交过卷。打印过提示词不算，那段输出可能没人看到
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub taken: bool,
+    /// 领了任务、没交卷就结束的子 Agent 有几个
+    #[serde(skip_serializing_if = "none")]
+    pub dropped: u32,
     pub rejects: u32,
+    /// 最近一次交卷被退回的原因
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -344,6 +376,15 @@ impl Run {
             meta: serde_json::from_str(&text)?,
             dir,
         })
+    }
+
+    /// 流程文件所在的目录：流程带着自己的脚本时，脚本步骤靠它找到它们。
+    pub fn flow_dir(&self) -> String {
+        Path::new(&self.meta.map)
+            .parent()
+            .unwrap_or(Path::new("."))
+            .display()
+            .to_string()
     }
 
     pub fn create(d: &Path, meta: &Meta, st: &State) -> Result<Run> {

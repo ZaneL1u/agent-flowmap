@@ -1,6 +1,7 @@
 ---
-name: agent-flowmap
-description: 按流程图一步一步执行多步工作（SOP）。用户说「按流程跑」「跑这个 SOP」「继续那个流程」，提到 flowmap，或给出一个写着 format: flowmap/v1 的 YAML / JSON 文件时使用。
+name: run-flowmap-workflow
+description: 按流程图一步一步执行多步工作（SOP）。用户说「按流程跑」「跑这个 SOP」「有哪些流程」「继续那个流程」，提到 flowmap，或给出一个写着 format: flowmap/v1 的 YAML / JSON 文件时使用。
+allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Bash(flowmap status *) Bash(flowmap report *) Bash(flowmap guide)
 ---
 
 # 按图执行
@@ -13,8 +14,9 @@ description: 按流程图一步一步执行多步工作（SOP）。用户说「�
 
 ## 开始
 
-1. `flowmap schema <流程文件>` 看要哪些输入。用户没说的就问，不要编。
-2. `flowmap start <流程文件> -i 键=值 -w <工作目录>`
+1. `flowmap list` 看有哪些流程、各要什么输入，按说明挑对得上的那一条。用户给了文件就直接用文件。拿不准是哪条，或者没有合适的，就问用户，不要凑合。
+2. 必填的输入用户没说就问，不要编。
+3. `flowmap start <名字或文件> -i 键=值 -w <工作目录>`
 
 终端说找不到 `flowmap` 时，先试 `~/.cargo/bin/flowmap`；还没有就告诉用户装一下，然后停下。不要自己读流程文件照着做：那样没有验收，也没有记录。
 
@@ -28,7 +30,7 @@ description: 按流程图一步一步执行多步工作（SOP）。用户说「�
 |---|---|
 | `DO` | 做「现在做」里写的事。写着起新的子 Agent，就用给出的提示词起，一个字都不加；写着由你自己，就自己读任务书做完并交卷 |
 | `ASK` | 把要决定的内容原样告诉用户，然后结束这一轮。你不能替用户决定 |
-| `WORKING` | 引擎还在跑，再运行一次 `next` |
+| `WORKING` | 引擎或子 Agent 还在做，照「然后」里写的等。不要把同一个任务再派一遍 |
 | `DONE` | 告诉用户结果，结束 |
 | `FAILED` | 把原因告诉用户，不要自己绕过去 |
 | `STOPPED` | 告诉用户已停止 |

@@ -216,9 +216,22 @@ fn next_repeats_without_side_effects() {
         json!([agent("a", json!({})), agent("b", json!({}))]),
         json!(["a -> b"]),
     );
-    let (x, y) = (r.next(), r.next());
+    let (x, y) = (r.next(), r.next_in("0.3"));
     assert!(x.tasks == ["a#1"] && y.tasks == ["a#1"]);
-    assert!(x.text.contains("新的") && y.text.contains("之前派出去了"));
+    assert!(x.text.contains("新的") && y.status == "do", "{}", y.text);
+    // 提示词给过，不等于有人接手：上次的输出可能没人看到，不能说“还在做”
+    assert!(y.text.contains("还没看到有子 Agent 接手"), "{}", y.text);
+    let say = x.text.lines().find(|l| l.contains("brief.md")).unwrap();
+    t.hook(
+        "pretool",
+        json!({"session_id": "s1", "cwd": t.path(""), "tool_name": "Agent", "tool_input": {"prompt": say}}),
+    );
+    let z = r.next_in("0.3");
+    assert!(
+        z.status == "working" && z.text.contains("不要另起一个"),
+        "{}",
+        z.text
+    );
     assert_eq!(r.state()["tasks"].as_object().unwrap().len(), 1);
 }
 
@@ -541,6 +554,22 @@ fn retry_from_failed() {
     assert_eq!(t.run(&["retry", r.id(), "b"], None).code, 0);
     assert_eq!(r.next().status, "ok");
     assert_eq!(r.read("n").lines().count(), 1);
+}
+
+#[test]
+fn a_flow_finds_the_scripts_beside_it() {
+    let t = T::new();
+    std::fs::write(t.path("beside.sh"), "echo ok").unwrap();
+    let r = t.go(
+        json!([sh(
+            "a",
+            "bash \"$FLOWMAP_FLOW_DIR/beside.sh\" > a.txt",
+            json!({"accept": [{"text": "标准里也找得到", "run": "test -f \"$FLOWMAP_FLOW_DIR/beside.sh\""}]})
+        )]),
+        json!([]),
+    );
+    assert_eq!(r.next().status, "ok");
+    assert_eq!(r.read("a.txt"), "ok\n");
 }
 
 #[test]

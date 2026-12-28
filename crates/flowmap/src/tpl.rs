@@ -48,6 +48,15 @@ pub fn render(s: &str, ctx: &Value) -> Result<String> {
     Ok(out)
 }
 
+/// 给人看的文字：能换的换掉，取不到的原样留着；密钥不往外写。
+pub fn known(s: &str, ctx: &Value) -> String {
+    VAR.replace_all(s, |c: &regex::Captures| match lookup(ctx, &c[1]) {
+        Ok(v) if !c[1].starts_with("secret") => text(v),
+        _ => c[0].to_string(),
+    })
+    .into_owned()
+}
+
 /// 整棵 JSON 都替换；整个值就是一个变量时保留原类型。
 pub fn deep(v: &Value, ctx: &Value) -> Result<Value> {
     Ok(match v {

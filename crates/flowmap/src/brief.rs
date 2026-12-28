@@ -1,18 +1,17 @@
-//! 任务书和给编排者看的文字。执行者只需要读任务书这一份：要做什么、做到什么程度算完、怎么交。
+//! 任务书。执行者只需要读这一份：要做什么、前面定了什么、做到什么程度算完、怎么交。
 
-use crate::driver;
-use crate::engine::{BLANK, allowed, cmd, ctx_of, item_value, result, word};
+use crate::engine::{BLANK, allowed, cmd, ctx_of, graph_name, item_value};
 use crate::error::Result;
-use crate::host;
-use crate::progress;
 use crate::render::one_line;
 use crate::sched;
 use crate::spec::{By, Criterion, Node};
-use crate::store::{Issue, Proof, Run, State, Status, dump, now};
-use crate::tpl::render;
-use crate::work::tail;
+use crate::store::{Feedback, Issue, Run, State, Status, dump};
+use crate::tpl::{render, text};
 use serde_json::{Map, Value, json};
-use std::time::{Duration, Instant};
+use std::collections::HashSet;
+
+/// 一个输入在任务书里最多写这么多字。
+const LONG: usize = 600;
 
 fn size(n: u64) -> String {
     if n < 2048 {
@@ -103,6 +102,165 @@ fn accept(run: &Run, key: &str, node: &Node) -> Vec<String> {
     l
 }
 
+/// 哪条流程、做完给谁用。只点名，不展开：它不需要知道别的步骤怎么做。
+fn place(run: &Run, key: &str) -> String {
+    let g = run.g();
+    let (mut to, mut stack, mut seen) = (vec![], vec![key.to_string()], HashSet::new());
+    while let Some(k) = stack.pop() {
+        for e in g.out(&k).filter(|e| seen.insert(e.to.clone())) {
+            let n = &g.nodes[&e.to];
+            if matches!(n.kind.as_str(), "enter" | "leave") {
+                stack.push(e.to.clone());
+            } else {
+                to.push(n.name.as_str());
+            }
+        }
+    }
+    let after = if to.is_empty() {
+        "最后一步".into()
+    } else {
+        format!("做完交给：{}", to.join("、"))
+    };
+    format!("流程「{}」· {after}", graph_name(g))
+}
+
+/// 流程的输入里，正文没有提到的那些。正文写了 `{{inputs.x}}` 的已经在上下文里，不重复。
+fn given(run: &Run, node: &Node, ctx: &Value) -> Vec<String> {
+    let raw = format!(
+        "{}{}",
+        node.prompt.as_deref().unwrap_or(""),
+        node.role.as_deref().unwrap_or("")
+    );
+    let desc = |k: &str| {
+        run.g().top.inputs.as_ref()?["properties"][k]["description"]
+            .as_str()
+            .map(|d| format!("（{d}）"))
+    };
+    ctx["inputs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, v)| !raw.contains(&format!("inputs.{k}")) && !v.is_null() && *v != "")
+        .map(|(k, v)| {
+            let t = text(v);
+            let cut = if t.chars().count() > LONG {
+                format!(
+                    "…（后面还有，完整的在 `{}/run.json` 的 inputs 里）",
+                    run.path()
+                )
+            } else {
+                String::new()
+            };
+            let t: String = t.chars().take(LONG).collect();
+            format!("- {k}{}：{t}{cut}", desc(k).unwrap_or_default())
+        })
+        .collect()
+}
+
+/// 前面的步骤得出了什么，用户说过什么。产物是详情，这里是一眼能看完的结论。
+/// 评审只看用户说过的：执行者怎么评价自己，不该影响它的判断。
+fn known(run: &Run, st: &State, key: &str, node: &Node) -> Vec<String> {
+    let g = run.g();
+    let up = g.ancestors(key);
+    let mut l = vec![];
+    for k in g.real().filter(|k| up.contains(*k)) {
+        let (n, s) = (&g.nodes[k], &st.nodes[k]);
+        if s.status != Status::Ok {
+            continue;
+        }
+        if let Some(x) = s.summary.as_ref().filter(|_| {
+            (n.kind == "agent" && !n.auto && !node.verdict && n.for_each.is_none())
+                || (n.kind == "human" && !n.notify)
+        }) {
+            l.push(format!("- {}：{}", n.name, one_line(x, 200)));
+        }
+        let items = s.items.iter().flatten();
+        for (at, a) in std::iter::once((None, &s.answer))
+            .chain(items.map(|(i, x)| (Some(i), &x.answer)))
+            .filter_map(|(i, a)| Some((i, a.as_ref()?)))
+        {
+            let at = at.map_or(String::new(), |i| format!("（{i}）"));
+            l.push(format!(
+                "- 用户在「{}」{at}说过：{}",
+                n.name,
+                one_line(a, 400)
+            ));
+        }
+    }
+    l.split_off(l.len().saturating_sub(12))
+}
+
+fn mine(f: &Feedback, item: Option<&str>) -> Vec<Issue> {
+    f.issues
+        .iter()
+        .filter(|i| item.is_none() || i.item.is_none() || i.item.as_deref() == item)
+        .cloned()
+        .collect()
+}
+
+/// 返工要交代三件事：这次要改什么，哪条是反复没过的，以前改好的别再弄坏。
+fn again(now: &Feedback, past: &[Feedback], item: Option<&str>) -> Option<String> {
+    let list = mine(now, item);
+    if list.is_empty() {
+        return None;
+    }
+    let old: Vec<Vec<Issue>> = past.iter().rev().skip(1).map(|f| mine(f, item)).collect();
+    let times = |i: &Issue| {
+        old.iter()
+            .take_while(|v| v.iter().any(|o| o.same(i)))
+            .count()
+            + 1
+    };
+    let mut stuck = false;
+    let lines: Vec<String> = list
+        .iter()
+        .map(|i| match times(i) {
+            1 => i.line(),
+            n => {
+                stuck = true;
+                format!("{}\n  **这一条已经连续 {n} 次没过。**", i.line())
+            }
+        })
+        .collect();
+    let mut s = format!(
+        "上一轮的产物和代码都还在，在它们基础上改，先解决下面的问题：\n\n{}",
+        lines.join("\n")
+    );
+    if stuck {
+        s += "\n\n反复没过，说明上次的改法没有碰到原因。先复现，弄清为什么没过，再换一种改法；判断是标准本身有问题，就按「交卷」里的写法问用户。";
+    }
+    let mut fixed: Vec<&Issue> = vec![];
+    for o in old.iter().flatten() {
+        if !list.iter().chain(fixed.iter().copied()).any(|i| i.same(o)) {
+            fixed.push(o);
+        }
+    }
+    if !fixed.is_empty() {
+        let l: Vec<String> = fixed
+            .iter()
+            .take(8)
+            .map(|i| format!("- {}", one_line(&i.title, 160)))
+            .collect();
+        s += &format!("\n\n更早指出过、已经改好的，别再弄坏：\n\n{}", l.join("\n"));
+    }
+    Some(s)
+}
+
+/// 评审每次都是新的 Agent。把它的前任上一轮提的问题带上，先核对改没改好，免得每轮换一套说法。
+fn asked_before(st: &State, key: &str, node: &Node) -> Vec<String> {
+    if !node.verdict {
+        return vec![];
+    }
+    let mut l: Vec<String> = node
+        .reject_to
+        .iter()
+        .filter_map(|t| st.nodes[t].past.iter().rev().find(|f| f.from == key))
+        .flat_map(|f| f.issues.iter().map(Issue::line))
+        .collect();
+    l.dedup();
+    l
+}
+
 pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
     let t = &st.tasks[tid];
     let (g, key, item) = (run.g(), &t.node, t.item.as_deref());
@@ -119,7 +277,9 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
         String::new(),
         format!("任务 `{tid}` · 工作目录 `{}`", run.work().display()),
         String::new(),
-        "你只负责这一个任务。做完交卷，流程由引擎推进，不要去做别的步骤。不要运行 `flowmap next`，也不用看 agent-flowmap 的技能说明，那是给主会话的。".into(),
+        place(run, key),
+        String::new(),
+        "你只负责这一个任务。做完交卷，流程由引擎推进，不要去做别的步骤。不要运行 `flowmap next`，也不用看 run-flowmap-workflow 技能，那是给主会话的。".into(),
     ];
     let mut sec = |title: &str, body: String| {
         l.extend([String::new(), format!("## {title}"), String::new(), body]);
@@ -152,24 +312,47 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
             .trim()
             .into(),
     );
+    let have = given(run, node, &ctx);
+    if !have.is_empty() {
+        sec("流程的输入", have.join("\n"));
+    }
     if let Some(i) = ctx.get("item") {
         sec("这一项", format!("```json\n{}\n```", dump(i)));
     }
     if let Some(f) = slot.feedback.as_ref().or(ns.feedback.as_ref()) {
-        let mine = f
-            .issues
-            .iter()
-            .filter(|i| item.is_none() || i.item.is_none() || i.item.as_deref() == item);
-        let list: Vec<String> = mine.map(Issue::line).collect();
-        if !list.is_empty() {
-            sec(
-                &format!("这是返工（{}）", f.by),
-                format!(
-                    "上一轮的产物和代码都还在，在它们基础上改，先解决下面的问题：\n\n{}",
-                    list.join("\n")
-                ),
-            );
+        if let Some(t) = again(f, &ns.past, item) {
+            sec(&format!("这是返工（{}）", f.by), t);
         }
+    }
+    let mut stuck: Vec<String> = vec![];
+    if t.dropped > 0 {
+        stuck.push(
+            "上一个接手的没有交卷就结束了，工作目录里可能有它的半成品。先看看改了什么，再接着做。"
+                .into(),
+        );
+    }
+    if !t.problems.is_empty() {
+        let l: Vec<String> = t.problems.iter().map(|p| format!("- {p}")).collect();
+        stuck.push(format!("最近一次交卷被退回的原因：\n\n{}", l.join("\n")));
+    } else if let Some(x) = &slot.trouble {
+        stuck.push(format!("上次没做成的原因：\n\n{x}"));
+    }
+    if !stuck.is_empty() {
+        sec("这个任务之前做过一次", stuck.join("\n\n"));
+    }
+    let before = asked_before(st, key, node);
+    if !before.is_empty() {
+        sec(
+            "上一轮评审提过的问题",
+            format!(
+                "先逐条核对改好了没有，再按标准从头验一遍：\n\n{}",
+                before.join("\n")
+            ),
+        );
+    }
+    let facts = known(run, st, key, node);
+    if !facts.is_empty() {
+        sec("前面已经确定的", facts.join("\n"));
     }
     if let Some(a) = &slot.answer {
         sec("用户的答复", a.clone());
@@ -197,8 +380,15 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
             String::new(),
         ]);
         l.extend(arts.iter().take(40).map(|(n, a)| {
+            let base = n.split([':', '[']).next().unwrap_or(n);
+            let what = g.nodes[&a.node]
+                .outputs
+                .iter()
+                .find(|o| o.name == base)
+                .and_then(|o| o.desc.as_ref())
+                .map_or(String::new(), |d| format!("，{d}"));
             format!(
-                "- {n}：`{}`{}",
+                "- {n}：`{}`{}{what}",
                 a.path,
                 a.bytes
                     .map_or(String::new(), |b| format!("（{}）", size(b)))
@@ -294,6 +484,18 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
             l.push("- 只有某几项没达到时，在那条结论里加 `\"items\": [\"项的 key\"]`，其余项就不用重做。".into());
         }
     }
+    if !node.verdict && !node.reject_to.is_empty() {
+        let to: Vec<&str> = node
+            .reject_to
+            .iter()
+            .map(|k| g.nodes[k].name.as_str())
+            .collect();
+        l.push(format!(
+            "- 动手后发现前面「{}」给的结论不成立，不要将就着做，也不要自己去改它：`{} --issues '[{{\"title\": \"哪里不成立\", \"detail\": \"证据\"}}]'`，引擎会退回去重做。",
+            to.join("」「"),
+            cmd(&["submit", &dir, tid, "--outcome", "rework", "--summary", "一句话原因"])
+        ));
+    }
     l.extend([
         "- 返回 REJECTED：按列出的问题改好，再交一次。".into(),
         format!(
@@ -339,363 +541,4 @@ pub fn for_human(run: &Run, st: &State, node: &Node) -> String {
         s += &format!("\n已经验过的：\n{}", done.join("\n"));
     }
     s
-}
-
-// ---------------------------------------------------------------------------
-// next：告诉当前 Agent 现在该做什么。可以反复运行，不会推进，也不会重复派活
-// ---------------------------------------------------------------------------
-
-/// 按"谁验的"数一数。返回 (达到, 没达到, 各类数量的说法)。
-fn tally(st: &State) -> (usize, usize, String) {
-    let all: Vec<&Proof> = st.accept.values().flat_map(|m| m.values()).collect();
-    let ok = all.iter().filter(|p| p.ok).count();
-    let part = |b: By| match all.iter().filter(|p| p.ok && p.by == b).count() {
-        0 => None,
-        n => Some(format!("{} {n}", who(b))),
-    };
-    let parts: Vec<String> = [By::Check, By::Review, By::Human, By::Own]
-        .into_iter()
-        .filter_map(part)
-        .collect();
-    (ok, all.len() - ok, parts.join("、"))
-}
-
-fn handout(run: &Run, st: &State, tid: &str) -> String {
-    let n = &run.g().nodes[&st.tasks[tid].node];
-    let m = n
-        .model
-        .as_ref()
-        .map_or(String::new(), |m| format!("（模型 {m}）"));
-    format!("- {}{m}：`{}`", n.name, order(run, tid))
-}
-
-/// 给执行者的提示词。只有一句：其余的都在任务书里。
-fn order(run: &Run, tid: &str) -> String {
-    format!(
-        "读 {}/brief.md，照它做完并交卷。",
-        run.task_dir(tid).display()
-    )
-}
-
-/// 停下等人时要转告用户的内容。`chat`：装了 hook，用户在聊天里回复就行。
-pub fn asks(run: &Run, st: &State, chat: bool) -> String {
-    let mut l = vec!["需要用户决定（你不能代答）。把下面的内容原样告诉用户：".to_string()];
-    for (c, w) in &st.waits {
-        l.push(String::new());
-        l.push(format!(
-            "[{c}] {}{}",
-            run.g().nodes[&w.node].name,
-            w.item
-                .as_ref()
-                .map_or(String::new(), |i| format!("（{i}）"))
-        ));
-        l.push(tail(&w.reason, 2400));
-        l.extend(
-            w.show
-                .iter()
-                .filter_map(|n| st.artifacts.get(n))
-                .map(|a| format!("  要看的：{}", run.work().join(&a.path).display())),
-        );
-        let labs = sched::labels(run.g(), &w.node);
-        if !labs.is_empty() {
-            l.push(format!("  批准时要选分支：{}", labs.join(" / ")));
-        }
-        if chat {
-            let say = w.actions.iter().map(|a| {
-                let need = match a.as_str() {
-                    "reject" => " 原因",
-                    "answer" => " 内容",
-                    _ => "",
-                };
-                format!("「{} {c}{need}」", word(a))
-            });
-            l.push(format!(
-                "  请在聊天里回复其中一句：{}",
-                say.collect::<Vec<_>>().join("　")
-            ));
-        } else {
-            let can: Vec<&str> = w.actions.iter().map(|a| word(a)).collect();
-            l.push(format!(
-                "  请用户自己打开终端运行下面这条命令，按提示选 {}（在聊天里回复没有用）：\n  {}",
-                can.join(" / "),
-                cmd(&["decide", &run.path(), c])
-            ));
-        }
-    }
-    l.join("\n")
-}
-
-/// `next` 的一次回答。文字版和 JSON 版说的是同一件事。
-pub struct Turn {
-    /// do / ask / working / ok / failed / stopped
-    pub status: &'static str,
-    pub strip: String,
-    pub body: String,
-    /// 然后做什么：一句话，外加至多一条可以原样运行的命令
-    pub then: (String, Option<String>),
-    pub tasks: Vec<Value>,
-}
-
-impl Turn {
-    pub fn word(&self) -> &'static str {
-        match self.status {
-            "do" => "DO",
-            "ask" => "ASK",
-            "working" => "WORKING",
-            "ok" => "DONE",
-            "failed" => "FAILED",
-            _ => "STOPPED",
-        }
-    }
-
-    /// 形状永远一样：第一行是状态，最后一段是下一个动作。能力弱的模型只看头尾也不会走错。
-    pub fn text(&self) -> String {
-        let (say, run) = &self.then;
-        let run = run.as_ref().map_or(String::new(), |c| format!("\n{c}"));
-        format!(
-            "状态：{}\n{}\n\n{}\n\n然后：{say}{run}",
-            self.word(),
-            self.strip,
-            self.body
-        )
-    }
-}
-
-/// 现在该做什么。可以反复运行，不会推进流程，也不会重复派活。
-pub fn next(run: &Run, wait: f64) -> Result<Turn> {
-    let end = Instant::now() + Duration::from_secs_f64(wait);
-    let again = cmd(&["next", &run.path()]);
-    if host::worker() == Some(true) && run.leader().is_some_and(|l| Some(l) != host::thread()) {
-        let st = run.state()?;
-        return Ok(Turn {
-            status: "do",
-            strip: strip(run, &st),
-            body: "你是被派来做一个任务的子 Agent。流程由主会话推进，这里没有你要做的事。".into(),
-            then: (
-                "照你手里的任务书做完并交卷；已经交过了就停下，只回复一行结论。".into(),
-                None,
-            ),
-            tasks: vec![],
-        });
-    }
-    if let Some(s) = host::session() {
-        run.bind(&s)?;
-    }
-    if let Some(t) = host::thread() {
-        run.lead(&t)?;
-    }
-    if run.state()?.status == Status::Running && !driver::alive(run)? {
-        driver::spawn(run)?;
-        std::thread::sleep(Duration::from_millis(80));
-    }
-    let own = run.meta.agent_cmd.is_some();
-    let (st, opened, fresh, news) = loop {
-        let busy = driver::alive(run)?;
-        let st = run.state()?;
-        let opened: Vec<String> = st
-            .tasks
-            .iter()
-            .filter(|(_, t)| !own && t.open && t.kind == "agent")
-            .map(|(k, _)| k.clone())
-            .collect();
-        let fresh: Vec<String> = opened
-            .iter()
-            .filter(|t| st.tasks[*t].handed.is_none() && run.task_dir(t).join("brief.md").is_file())
-            .cloned()
-            .collect();
-        let news: Vec<String> = st
-            .waits
-            .iter()
-            .filter(|(_, w)| !w.shown)
-            .map(|(c, _)| c.clone())
-            .collect();
-        let ready = !sched::ready(run.g(), &st).is_empty();
-        let quiet = !busy && !ready;
-        let over = st.status != Status::Running;
-        if over
-            || !fresh.is_empty()
-            || !news.is_empty()
-            || (quiet && (!opened.is_empty() || !st.waits.is_empty()))
-        {
-            break (st, opened, fresh, news);
-        }
-        if Instant::now() > end {
-            let at: Vec<&str> = st
-                .tasks
-                .values()
-                .filter(|t| t.open)
-                .map(|t| t.node.as_str())
-                .collect();
-            return Ok(Turn {
-                status: "working",
-                strip: strip(run, &st),
-                body: format!("引擎还在跑：{}。没有出错，也不用你做什么。", at.join("、")),
-                then: ("再运行一次，继续等：".into(), Some(again)),
-                tasks: vec![],
-            });
-        }
-        if !busy {
-            driver::spawn(run)?;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    // 派发要登记，这样重复运行 next 时能分清"新任务"和"已经派出去的"
-    let fresh = if fresh.is_empty() && news.is_empty() {
-        fresh
-    } else {
-        run.tx(|s| {
-            let mine: Vec<String> = fresh
-                .into_iter()
-                .filter(|t| s.tasks[t].handed.is_none())
-                .collect();
-            for t in &mine {
-                s.tasks[t].handed = Some(now());
-            }
-            s.waits
-                .iter_mut()
-                .filter(|(c, _)| news.contains(c))
-                .for_each(|(_, w)| w.shown = true);
-            Ok(mine)
-        })?
-    };
-    let turn = |status, body: Vec<String>, say: &str, run_: Option<String>| Turn {
-        status,
-        strip: strip(run, &st),
-        body: body.join("\n"),
-        then: (say.into(), run_),
-        tasks: vec![],
-    };
-    if st.status != Status::Running {
-        let (status, body, say, c) = over(run, &st);
-        return Ok(turn(status, body, &say, c));
-    }
-    if opened.is_empty() {
-        return Ok(turn(
-            "ask",
-            vec![asks(run, &st, host::hooked(run))],
-            "结束这一轮，等用户回复。用户决定之后再运行：",
-            Some(again),
-        ));
-    }
-    let mut l = vec![];
-    let old = fresh.is_empty();
-    let todo = if old { &opened } else { &fresh };
-    let (solo, subs): (Vec<&String>, Vec<&String>) = todo
-        .iter()
-        .partition(|t| run.g().nodes[&st.tasks[*t].node].inline);
-    if old && !subs.is_empty() {
-        l.push("下面的任务之前派出去了，还没交卷。对应的子 Agent 还在跑就等它；已经结束了，就用同样的提示词重新起一个：".into());
-    } else if !subs.is_empty() {
-        let par = if subs.len() > 1 {
-            "（可以同时跑）"
-        } else {
-            ""
-        };
-        l.push(format!(
-            "现在做：起 {} 个**新的**子 Agent{par}，{}。提示词原样照抄，不要补充，也不要自己先读任务书：",
-            subs.len(),
-            host::subagent()
-        ));
-    }
-    l.extend(subs.iter().map(|t| handout(run, &st, t)));
-    if !solo.is_empty() {
-        l.push("现在做：由你自己在当前对话里完成，不要派给子 Agent：".into());
-        l.extend(solo.iter().map(|t| handout(run, &st, t)));
-    }
-    if !st.waits.is_empty() {
-        l.extend([String::new(), asks(run, &st, host::hooked(run))]);
-    }
-    l.extend([
-        String::new(),
-        "流程还没走完，不要在这里结束。有疑问要问用户，用任务书末尾的提问命令交上来，不要直接在聊天里问：那样流程不知道你在等人。".into(),
-    ]);
-    let mut t = turn(
-        "do",
-        l,
-        "上面的做完（交卷返回 ACCEPTED）之后，马上运行：",
-        Some(again),
-    );
-    t.tasks = todo
-        .iter()
-        .map(|tid| {
-            let n = &run.g().nodes[&st.tasks[tid.as_str()].node];
-            json!({
-                "id": tid, "name": n.name, "by": if n.inline { "self" } else { "subagent" },
-                "model": n.model, "prompt": order(run, tid), "handedOut": old,
-            })
-        })
-        .collect();
-    Ok(t)
-}
-
-fn strip(run: &Run, st: &State) -> String {
-    progress::strip(run, st, progress::Style::default())
-}
-
-/// 已经不在跑了：走完、停止或失败。
-fn over(run: &Run, st: &State) -> (&'static str, Vec<String>, String, Option<String>) {
-    let r = result(run, st);
-    let list = |k: &str| -> Vec<(String, String)> {
-        r[k].as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
-            .collect()
-    };
-    let mut l = vec![];
-    match st.status {
-        Status::Ok => {
-            let last = st.notices.len().saturating_sub(3);
-            l.extend(st.notices[last..].iter().map(|n| format!("通知：{n}")));
-            let (ok, no, parts) = tally(st);
-            l.push("流程已完成。".into());
-            if ok + no > 0 {
-                let left = if no > 0 {
-                    format!("，另有 {no} 条没达到、由用户决定接受")
-                } else {
-                    String::new()
-                };
-                l.push(format!("验收标准达到 {ok} 条（{parts}）{left}。"));
-            }
-            let out = list("outputs");
-            if !out.is_empty() {
-                l.push("产物：".into());
-            }
-            l.extend(out.iter().take(12).map(|(n, p)| format!("- {n}：{p}")));
-            (
-                "ok",
-                l,
-                "用几句话把结果和产物告诉用户，流程到此结束。想看每条标准的证据：".into(),
-                Some(cmd(&["report", &run.path()])),
-            )
-        }
-        Status::Stopped => {
-            l.push("这次运行已经停止。".into());
-            (
-                "stopped",
-                l,
-                "告诉用户已停止。用户要求继续时才运行：".into(),
-                Some(cmd(&["resume", &run.path()])),
-            )
-        }
-        _ => {
-            if let Some(e) = &st.engine_error {
-                l.push(format!("引擎出错：{e}（详情 {}/driver.log）", run.path()));
-            }
-            l.push("流程失败：".into());
-            let failed = list("failed");
-            l.extend(
-                failed
-                    .iter()
-                    .map(|(k, e)| format!("- {k}：{}", tail(e, 500))),
-            );
-            let at = failed.first().map_or("<步骤>", |x| x.0.as_str());
-            (
-                "failed",
-                l,
-                "把失败原因告诉用户，不要自己绕过这一步。原因排除后从失败处重跑：".into(),
-                Some(cmd(&["retry", &run.path(), at])),
-            )
-        }
-    }
 }

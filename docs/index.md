@@ -88,7 +88,8 @@ REJECTED，流程没有前进。改好下面的问题后重新交卷：
 
 - 想先跑起来：[快速上手](/guide/quickstart)，十来行命令。
 - 想知道 Agent 是怎么被带着走的：[一次运行的全过程](/implementation/walkthrough)，逐条命令看引擎做了什么。
-- 想接进 Claude Code、Codex 或 Cursor：[接进你的 Agent](/guide/agents)，一条命令装好。
+- 流程越来越多，想管好：[流程库](/guide/library)。
+- 想接进 Claude Code、Codex、Antigravity 或 Cursor：[接进你的 Agent](/guide/agents)，一条命令装好。
 - 想用便宜的小模型来跑：[让能力弱的模型也走得稳](/implementation/agent-first)。
 - 想知道为什么不直接写进提示词：[为什么这样设计](/implementation/decisions)。
 - 想避开我们踩过的坑：[遇到的问题](/implementation/pitfalls)。

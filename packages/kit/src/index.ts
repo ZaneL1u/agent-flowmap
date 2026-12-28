@@ -25,6 +25,10 @@ interface Common {
   join?: 'all' | 'any'
   timeout?: number
   retries?: number
+  /**
+   * 没通过时退回哪一步；本环节里没有就往外层找。
+   * 不把关的 agent 步骤也能写：动手后发现那一步的结论不成立，可以带着证据退回去
+   */
   rejectTo?: string[]
   /** 这一步最多被打回几次，超过就问人 */
   maxReworks?: number

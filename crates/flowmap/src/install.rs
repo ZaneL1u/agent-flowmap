@@ -1,6 +1,6 @@
 //! 把技能说明和 hook 装进 Agent。可以重复运行；只动自己的那几条，别的配置原样留着。
 
-use crate::engine::quote;
+use crate::engine::{on_path, quote};
 use crate::error::{Error, Result, refuse};
 use crate::store::{dump, write};
 use clap::ValueEnum;
@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 const SKILL: &str = include_str!("text/SKILL.md");
+/// 技能的名字就要说清是干什么的：有的宿主（Codex 0.176 起）只把名字给模型看，不给说明。
+const NAME: &str = "run-flowmap-workflow";
+/// 0.1.0 用过的名字，装新的、卸载时顺手清掉。
+const OLD: &str = "agent-flowmap";
 static OURS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"flowmap['"]?\s+(hook\s+\w+|statusline)\b"#).unwrap());
 
@@ -18,11 +22,18 @@ pub enum Agent {
     Claude,
     Codex,
     Cursor,
+    Antigravity,
     /// 其他认 .agents/skills 的 Agent（Kimi Code、OpenCode、Gemini CLI 等）：只装技能说明
     Other,
 }
 
-pub const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Other];
+pub const ALL: [Agent; 5] = [
+    Agent::Claude,
+    Agent::Codex,
+    Agent::Cursor,
+    Agent::Antigravity,
+    Agent::Other,
+];
 
 impl Agent {
     pub fn name(self) -> &'static str {
@@ -30,6 +41,7 @@ impl Agent {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
             Agent::Cursor => "Cursor",
+            Agent::Antigravity => "Antigravity",
             Agent::Other => "其他（.agents/skills）",
         }
     }
@@ -42,11 +54,16 @@ pub enum Scope {
     Global,
 }
 
+/// 当前项目的根：往上第一个有 .git 的目录，没有就是当前目录。
+pub fn root() -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    let root = cwd.ancestors().find(|p| p.join(".git").exists());
+    Ok(root.unwrap_or(&cwd).into())
+}
+
 impl Scope {
     pub fn project() -> Result<Scope> {
-        let cwd = std::env::current_dir()?;
-        let root = cwd.ancestors().find(|p| p.join(".git").exists());
-        Ok(Scope::Project(root.unwrap_or(&cwd).into()))
+        Ok(Scope::Project(root()?))
     }
 
     fn word(&self) -> &'static str {
@@ -71,10 +88,11 @@ fn skill_file(a: Agent, s: &Scope) -> Result<PathBuf> {
     let base = match (a, s) {
         (Agent::Claude, Scope::Project(p)) => p.join(".claude"),
         (Agent::Claude, Scope::Global) => user_dir("CLAUDE_CONFIG_DIR", ".claude")?,
+        (Agent::Antigravity, Scope::Global) => user_dir("", ".gemini/config")?,
         (_, Scope::Project(p)) => p.join(".agents"),
         (_, Scope::Global) => user_dir("", ".agents")?,
     };
-    Ok(base.join("skills/agent-flowmap/SKILL.md"))
+    Ok(base.join("skills").join(NAME).join("SKILL.md"))
 }
 
 fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
@@ -82,9 +100,11 @@ fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
         Agent::Claude => ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
         Agent::Codex => ("CODEX_HOME", ".codex", "hooks.json"),
         Agent::Cursor => ("", ".cursor", "hooks.json"),
+        Agent::Antigravity => ("", ".gemini/config", "hooks.json"),
         Agent::Other => return Ok(None),
     };
     Ok(Some(match s {
+        Scope::Project(p) if a == Agent::Antigravity => p.join(".agents").join(file),
         Scope::Project(p) => p.join(dir).join(file),
         Scope::Global => user_dir(var, dir)?.join(file),
     }))
@@ -94,14 +114,7 @@ fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
 /// 对方没装 flowmap 时也不能报错。
 fn call(args: &str) -> Result<String> {
     let me = std::env::current_exe()?.canonicalize()?;
-    let on_path = std::env::var_os("PATH").is_some_and(|p| {
-        std::env::split_paths(&p)
-            .map(|d| d.join("flowmap"))
-            .find(|f| f.is_file())
-            .and_then(|f| f.canonicalize().ok())
-            .is_some_and(|f| f == me)
-    });
-    let bin = if on_path {
+    let bin = if on_path(&me) {
         "flowmap".into()
     } else {
         quote(&me.display().to_string())
@@ -117,10 +130,15 @@ fn hooks(a: Agent) -> Result<Vec<(&'static str, Value)>> {
         let one = |kind: &str| {
             Ok::<_, Error>(json!({"command": call(&format!("hook {kind}"))?, "timeout": 20}))
         };
-        let mut stop = one("stop")?;
-        stop["loop_limit"] = Value::Null;
+        // 拦几次由我们自己数
+        let free = |kind: &str| {
+            let mut v = one(kind)?;
+            v["loop_limit"] = Value::Null;
+            Ok::<_, Error>(v)
+        };
         return Ok(vec![
-            ("stop", stop),
+            ("stop", free("stop")?),
+            ("subagentStop", free("substop")?),
             ("beforeSubmitPrompt", one("prompt")?),
             ("preToolUse", one("pretool")?),
             ("postToolUse", one("progress")?),
@@ -134,17 +152,34 @@ fn hooks(a: Agent) -> Result<Vec<(&'static str, Value)>> {
         Ok::<_, Error>(v)
     };
     let edits = if a == Agent::Codex {
-        "Bash|apply_patch"
+        "Bash|apply_patch|spawn_agent"
     } else {
-        "Bash|Edit|Write|NotebookEdit"
+        "Bash|Edit|Write|NotebookEdit|Agent|Task"
     };
     Ok(vec![
         ("Stop", one("stop", "")?),
+        ("SubagentStop", one("substop", "")?),
         ("UserPromptSubmit", one("prompt", "")?),
         ("PreToolUse", one("pretool", edits)?),
         ("PostToolUse", one("progress", "Bash")?),
         ("SessionStart", one("session", "compact|resume")?),
     ])
+}
+
+/// Antigravity 的格式：最外层是自己起的名字，只有和工具有关的事件带 matcher。
+const GROUP: &str = "flowmap";
+fn antigravity() -> Result<Value> {
+    let one = |kind: &str| {
+        Ok::<_, Error>(
+            json!({"type": "command", "command": call(&format!("hook {kind}"))?, "timeout": 20}),
+        )
+    };
+    Ok(json!({
+        "SessionStart": [one("session")?],
+        "PreInvocation": [one("prompt")?],
+        "PreToolUse": [{"matcher": "run_command|write_file|edit_file|invoke_subagent", "hooks": [one("pretool")?]}],
+        "Stop": [one("stop")?],
+    }))
 }
 
 fn read(f: &Path) -> Result<Map<String, Value>> {
@@ -169,6 +204,9 @@ fn ours(v: &Value) -> bool {
 
 /// 去掉以前装的，不管是哪个版本、写在哪个事件下面。
 fn strip(o: &mut Map<String, Value>) {
+    if o.get(GROUP).is_some_and(ours) {
+        o.shift_remove(GROUP);
+    }
     if o.get("statusLine").is_some_and(ours) {
         o.shift_remove("statusLine");
     }
@@ -207,7 +245,10 @@ fn save(f: &Path, text: &str) -> Result<bool> {
 
 fn has_hooks(a: Agent, s: &Scope) -> Result<bool> {
     Ok(match hook_file(a, s)? {
-        Some(f) => read(&f)?.get("hooks").is_some_and(ours),
+        Some(f) => {
+            let c = read(&f)?;
+            ["hooks", GROUP].iter().any(|k| c.get(*k).is_some_and(ours))
+        }
         None => false,
     })
 }
@@ -255,6 +296,7 @@ pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
         l.push(format!("{}（{}）", a.name(), s.word()));
         let f = skill_file(a, s)?;
         l.push(line(save(&f, SKILL)?, "技能说明", &f));
+        drop_old(&f)?;
         let Some(f) = hook_file(a, s)?.filter(|_| o.hooks) else {
             continue;
         };
@@ -270,6 +312,12 @@ pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
         strip(&mut c);
         if a == Agent::Cursor {
             c.entry("version").or_insert(json!(1));
+        }
+        if a == Agent::Antigravity {
+            c.insert(GROUP.into(), antigravity()?);
+            l.push(line(save(&f, &(dump(&c) + "\n"))?, "hook", &f));
+            l.push("  ! 在 Antigravity 里要先信任这个项目，工作区的 hook 才会运行".into());
+            continue;
         }
         let Some(h) = c
             .entry("hooks")
@@ -307,12 +355,28 @@ pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
     Ok(l.join("\n"))
 }
 
+/// 清掉旧名字的那一份，否则同一个技能会出现两次。只认自己写的。
+fn drop_old(new: &Path) -> Result<bool> {
+    let Some(d) = new.ancestors().nth(2).map(|p| p.join(OLD)) else {
+        return Ok(false);
+    };
+    let f = d.join("SKILL.md");
+    let mine =
+        std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with(&format!("---\nname: {OLD}\n")));
+    if mine {
+        std::fs::remove_file(&f)?;
+        let _ = std::fs::remove_dir(d);
+    }
+    Ok(mine)
+}
+
 pub fn uninstall(agents: &[Agent], s: &Scope) -> Result<String> {
     let mut l = vec![];
     for &a in agents {
         l.push(format!("{}（{}）", a.name(), s.word()));
         // .agents/skills 是几家共用的，点名卸了谁就一起没了，写清楚
         let f = skill_file(a, s)?;
+        drop_old(&f)?;
         if let Some(d) = f.parent().filter(|_| f.is_file()) {
             std::fs::remove_file(&f)?;
             let _ = std::fs::remove_dir(d); // 里面还有别的文件就留着

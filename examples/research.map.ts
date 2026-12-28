@@ -8,6 +8,7 @@ export default defineMap({
   id: 'research',
   name: '查清一个问题',
   description: '拆问题 → 逐个查证 → 写结论 → 验收 → 发出去',
+  goal: '提问的人拿到结论就能做决定，不用自己再查一遍',
   inputs: {
     type: 'object',
     required: ['question', 'webhook'],
@@ -52,7 +53,10 @@ export default defineMap({
       type: 'agent',
       name: '查证',
       forEach: { items: 'questions#', parallel: 3 },
-      writes: ['work/facts/**'],
+      // 几项同时在查：每一项只能写自己的产物，不能碰别人的
+      writes: [],
+      // 小问题本身问错了，可以退回去重拆
+      rejectTo: ['split'],
       prompt: '查证这个小问题：{{item.ask}}\n\n先找一手来源（官方文档、公告、原始数据）。查不到就写查不到。',
       outputs: [
         { name: 'facts', path: 'work/facts/{{item.key}}.md' },
@@ -83,6 +87,8 @@ export default defineMap({
           outputs: [
             { name: 'brief', path: 'brief.md' },
           ],
+          // 查证记录前后矛盾、撑不起结论时，带着证据退回去重查
+          rejectTo: ['dig'],
           accept: [
             { id: 'unsure', text: '不确定的地方单独列出来，写明还差什么证据' },
           ],

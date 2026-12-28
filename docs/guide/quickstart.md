@@ -59,7 +59,7 @@ flowmap render examples/bugfix.yaml -f text -o -
 
 也可以直接在这里看<a href="../demo/bugfix.html" target="_blank" rel="noreferrer">网页版的图</a>。
 
-到你自己的项目里，把 bugfix.yaml 拷过来，再把 flowmap 装进你的 Agent：
+到你自己的项目里，建一个 `flows/` 目录，把 bugfix.yaml 拷进去，再把 flowmap 装进你的 Agent：
 
 ```bash
 flowmap install
@@ -67,9 +67,9 @@ flowmap install
 
 用 Codex 的话，还要先信任这个项目，再在 `/hooks` 里信任刚装的几条。然后对 Agent 说：
 
-> 按 bugfix.yaml 这个流程，修一下“订单刚好 99 元时仍收了运费”，跑测试的命令是 `python3 tests/test_price.py`。
+> 按 bugfix 这个流程，修一下“订单刚好 99 元时仍收了运费”，跑测试的命令是 `python3 tests/test_price.py`。
 
-它会运行 `flowmap start`，之后每一步都照引擎的提示走，到人工验收时停下来问你。
+它会用 `flowmap list` 找到这条流程，运行 `flowmap start`，之后每一步都照引擎的提示走，到人工验收时停下来问你。
 
 想一直看着进度，另开一个终端：
 
@@ -81,4 +81,4 @@ flowmap watch
 
 运行记录都在 `.flowmap/runs/<运行名>/` 下。引擎建这个目录时会顺手放一个 `.gitignore`，不会混进你的提交。会话断了、电脑重启了，回到同一个目录运行 `flowmap next` 就能接着走。
 
-下一步：[接进你的 Agent](/guide/agents)、[看进度](/guide/progress)，或者[写一条自己的流程](/reference/format)。
+下一步：[接进你的 Agent](/guide/agents)、[看进度](/guide/progress)，或者用 `flowmap new` [建一条自己的流程](/guide/library)。

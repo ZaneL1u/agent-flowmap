@@ -1,0 +1,13 @@
+{
+  "prototypes": [
+    {
+      "source": "index.html",
+      "screens": [
+        { "name": "home.default.phone", "width": 375, "height": 812 },
+        { "name": "home.default.pad", "width": 768, "height": 1024 },
+        { "name": "book.default.phone", "url": "#book", "width": 375, "height": 812 },
+        { "name": "book.sheet.phone", "url": "#book", "init": "await user.click('#goal')", "width": 375, "height": 812 }
+      ]
+    }
+  ]
+}

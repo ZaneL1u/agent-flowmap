@@ -17,6 +17,9 @@ export default antfu(
       // 由 tsdown 和 flowmap 生成的
       'crates/flowmap/src/viewer.html',
       'docs/public/demo',
+      // 设计稿原型不是源码；.work 是每次跑的工作目录
+      'playground/ui-restore/design',
+      'playground/.work',
     ],
   },
   {
@@ -25,6 +28,14 @@ export default antfu(
     rules: {
       // 测试名里有 Friday、LoopForge 这样的产品名
       'test/prefer-lowercase-title': 'off',
+    },
+  },
+  {
+    name: 'flowmap/skill',
+    // 开头 allowed-tools 里的星号是权限通配符，不是强调。自动修复会删掉空格，改变匹配范围
+    files: ['crates/flowmap/src/text/SKILL.md'],
+    rules: {
+      'markdown/no-space-in-emphasis': 'off',
     },
   },
   {

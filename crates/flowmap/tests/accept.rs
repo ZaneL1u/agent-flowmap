@@ -36,6 +36,7 @@ fn agent_cannot_skip_or_fake() {
     );
     refused(r.submit("b#1", &[]), "没有任务");
     refused(r.submit(a, &[]), "缺少产物");
+    refused(r.submit("a-1", &[]), "缺少产物"); // 照着任务书路径抄来的目录名也认
     r.put("a.json", r#"{"title":"x"}"#);
     refused(r.submit(a, &[]), "至少 2 个字");
     r.put("a.json", r#"{"title":"标题"}"#);
@@ -50,13 +51,14 @@ fn agent_cannot_skip_or_fake() {
 #[test]
 fn every_criterion_needs_evidence() {
     let t = T::new();
-    let r = t.go(
-        json!([agent(
+    let r = t
+        .try_go(
+        json!({"nodes": [agent(
             "a",
-            json!({"accept": [{"id": "len", "text": "正文不少于 300 字"}, {"id": "src", "text": "每个数字都有出处"}]})
-        )]),
-        json!([]),
-    );
+            json!({"accept": [{"id": "len", "text": "正文不少于 {{inputs.min}} 字"}, {"id": "src", "text": "每个数字都有出处"}]})
+        )]}),
+        &["-i", "min=300"],
+    ).unwrap();
     let a = r.next().tasks.remove(0);
     let b = r.brief(&a);
     assert!(b.contains("[len] 正文不少于 300 字") && b.contains("\"src\""));
@@ -441,5 +443,146 @@ fn stuck_agent_goes_to_human() {
     let a = r.next().tasks.remove(0);
     assert!(r.brief(&a).contains("文件名是 a.txt"));
     ok(r.finish(&a, "x"));
+    assert_eq!(r.next().status, "ok");
+}
+
+/// 返工的人看得到历次的问题：反复没过的会点名，改好过的提醒别弄坏；新来的评审先核对上一轮的问题。
+#[test]
+fn rework_remembers_earlier_rounds() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            agent("dev", json!({})),
+            {"id": "rev", "type": "agent", "prompt": "评", "verdict": true, "readOnly": true, "rejectTo": ["dev"],
+             "accept": [{"id": "x", "text": "能登录"}, {"id": "y", "text": "能退出"}]}
+        ]),
+        json!(["dev -> rev"]),
+    );
+    let judge = |tid: &str, x: bool, y: bool| {
+        let a = json!({"x": {"ok": x, "evidence": "点了登录，看返回"}, "y": {"ok": y, "evidence": "点了退出，看返回"}});
+        ok(r.submit(tid, &["--accept", &a.to_string()]));
+    };
+    ok(r.finish(&r.next().tasks[0], "1"));
+    judge(&r.next().tasks[0], false, false);
+    let d = r.next().tasks.remove(0);
+    assert!(!r.brief(&d).contains("连续"), "{}", r.brief(&d));
+    ok(r.finish(&d, "2"));
+    let v = r.next().tasks.remove(0);
+    let b = r.brief(&v);
+    assert!(
+        b.contains("上一轮评审提过的问题") && b.contains("没达到：能退出"),
+        "{b}"
+    );
+    judge(&v, false, true);
+    let b = r.brief(&r.next().tasks[0]);
+    assert!(
+        b.contains("没达到：能登录") && b.contains("已经连续 2 次没过"),
+        "{b}"
+    );
+    let (_, fixed) = b.split_once("别再弄坏").expect("列出改好过的");
+    assert!(
+        fixed.contains("能退出") && !fixed.contains("能登录：点了"),
+        "{b}"
+    );
+}
+
+/// 上游给的东西不成立时，执行者可以带证据退回去，不用将就，也不用惊动用户。
+#[test]
+fn a_step_can_refute_what_it_was_given() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            agent("plan", json!({})),
+            agent(
+                "do",
+                json!({"rejectTo": ["plan"], "accept": ["照计划做完"]})
+            )
+        ]),
+        json!(["plan -> do"]),
+    );
+    ok(r.finish(&r.next().tasks[0], "用 A 库"));
+    let d = r.next().tasks.remove(0);
+    let b = r.brief(&d);
+    assert!(b.contains("「plan」给的结论不成立"), "{b}");
+    refused(r.submit(&d, &["--outcome", "rework"]), "--issues");
+    ok(r.submit(
+        &d,
+        &[
+            "--outcome",
+            "rework",
+            "--issues",
+            r#"[{"title": "A 库用不了", "detail": "npm view 返回 404"}]"#,
+        ],
+    ));
+    let n = r.next();
+    assert_eq!(n.tasks, ["plan#2"]);
+    let b = r.brief("plan#2");
+    assert!(b.contains("A 库用不了：npm view 返回 404"), "{b}");
+    assert!(!b.contains("照计划做完"), "下游自己的标准不拿来验上游：{b}");
+}
+
+/// 能跑、但会让验收落空的写法，check 要点出来。
+#[test]
+fn check_points_out_weak_flows() {
+    let t = T::new();
+    let look = |top: Value| {
+        let f = t.map("m.json", top);
+        t.run(&["check", f.to_str().unwrap()], None).out
+    };
+    let o = look(json!({
+        "inputs": {"type": "object", "properties": {"who": {"type": "string"}}},
+        "nodes": [
+            {"id": "list", "type": "script", "run": "true", "outputs": [{"name": "l", "path": "l.json"}]},
+            {"id": "each", "type": "agent", "prompt": "做", "forEach": {"items": "l"}, "writes": ["src/**"],
+             "outputs": [{"name": "e", "path": "e.md"}], "accept": [{"text": "测试过", "run": "make test || true"}]},
+            {"id": "loose", "type": "agent", "prompt": "做", "accept": [{"text": "x", "run": "test -f x"}]}
+        ]
+    }));
+    for want in [
+        "（goal）",
+        "（description）",
+        "输入 who",
+        "怎样都会通过",
+        "写同一个文件",
+        "可能互相覆盖",
+        "loose 没写会产出什么",
+    ] {
+        assert!(o.contains(want), "{want}\n{o}");
+    }
+    let good = look(json!({
+        "goal": "g", "description": "d",
+        "nodes": [
+            agent("a", json!({"accept": ["写得出根因"]})),
+            {"id": "s", "type": "stage", "accept": [{"text": "能用", "run": "test -f b.txt"}],
+             "nodes": [agent("b", json!({"rejectTo": ["a"], "accept": ["照根因改的"]}))]}
+        ]
+    }));
+    assert!(!good.contains('?'), "{good}");
+}
+
+/// 环节里发现外面那一步的结论不成立，也退得回去。
+#[test]
+fn a_stage_can_send_work_back_outside() {
+    let t = T::new();
+    let r = t.go(
+        json!([agent("a", json!({})), {"id": "s", "type": "stage", "accept": [{"text": "能用", "run": "test -f b.txt"}],
+            "nodes": [agent("b", json!({"rejectTo": ["a"]}))]}]),
+        json!(["a -> s"]),
+    );
+    ok(r.finish(&r.next().tasks[0], "1"));
+    let b = r.next().tasks.remove(0);
+    ok(r.submit(
+        &b,
+        &[
+            "--outcome",
+            "rework",
+            "--issues",
+            r#"[{"title": "不对", "detail": "实测和它说的相反"}]"#,
+        ],
+    ));
+    let a = r.next().tasks.remove(0);
+    assert_eq!(a, "a#2");
+    ok(r.finish(&a, "2"));
+    ok(r.finish(&r.next().tasks[0], "3"));
     assert_eq!(r.next().status, "ok");
 }

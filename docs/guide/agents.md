@@ -20,7 +20,7 @@ flowmap install
 | 看装成什么样了 | `flowmap doctor` |
 | 去掉 | `flowmap uninstall`，全局的加 `--global` |
 
-然后对 Agent 说“按 `examples/bugfix.yaml` 这个流程修一下……”就行。
+然后对 Agent 说“按 `examples/bugfix.yaml` 这个流程修一下……”就行。流程放进 `flows/` 以后，说“跑修缺陷那条流程”它也[找得到](/guide/library)。
 
 ## 要不要装 hook
 
@@ -33,6 +33,7 @@ flowmap install
 | 触发、按顺序走、验收、打回 | 可以 | 可以 |
 | 断了接着走 | 可以，说“继续”或运行 `flowmap next` | 可以，恢复或压缩会话后还会自动提醒 |
 | 没走完就想收工 | 输出里写着不要停，靠它听话 | 宿主拦下来，告诉它下一条命令 |
+| 子 Agent 没交卷就结束 | 主会话再运行 `next` 时，要自己判断它是不是还在 | 先拦住它，让它交卷；拦不住就重新派一个 |
 | 你来批准 | 到终端里运行一条命令 | 在聊天里回复「批准 k7qm」 |
 | 看进度 | Agent 每一步的输出里有一行；自己开 `flowmap watch` | 每走一步，进度图自动显示在对话里 |
 
@@ -46,7 +47,7 @@ flowmap install
 
 | | 工作区（缺省） | 全局 `--global` |
 |---|---|---|
-| 写到哪 | 项目里的 `.claude/`、`.codex/`、`.cursor/`、`.agents/` | 你主目录下的同名目录 |
+| 写到哪 | 项目里的 `.claude/`、`.codex/`、`.cursor/`、`.agents/` | 你主目录下的同名目录；Antigravity 是 `~/.gemini/config/` |
 | 谁能用 | 提交进仓库，整个团队都有 | 只有你，但每个项目都有 |
 | 适合 | 流程文件也放在这个仓库里 | 自己到处用 |
 
@@ -57,11 +58,12 @@ flowmap install
 | | 技能说明 | hook | 要注意的 |
 |---|---|---|---|
 | Claude Code | `.claude/skills` | 全部 | 可以加 `--statusline`，在状态栏里一直显示进度 |
-| Codex | `.agents/skills` | 全部 | **要先信任这个项目，再在 `/hooks` 里逐条信任**。没做的话 hook 不会运行，它也不会提示 |
-| Cursor | `.agents/skills` | 除了进度图 | 没有只显示给用户看的出口，进度用 `flowmap watch` 看 |
+| Codex | `.agents/skills` | 全部 | **要先信任这个项目，再在 `/hooks` 里逐条信任**。没做的话 hook 不会运行，它也不会提示。升级 `flowmap` 后 hook 有变化，要重新信任 |
+| Antigravity | `.agents/skills` | 除了进度图 | 工作区的 hook 在 `.agents/hooks.json`，要先信任这个项目才会运行。进度用 `flowmap watch` 看 |
+| Cursor | `.agents/skills` | 除了进度图、恢复会话后的提醒 | 没有只显示给用户看的出口，进度用 `flowmap watch` 看。它默认也会读 `.claude/settings.json` 里的 hook，两份都装不会出错 |
 | Kimi Code、OpenCode、Gemini CLI 等 | `.agents/skills` | 不装 | 走第一档。hook 机制各不相同，还没有接 |
 
-用 Claude Code 接 Kimi 这类模型时，技能说明和 hook 照样由 Claude Code 执行，装法不变。记得把子 Agent 用的模型也指过去（`CLAUDE_CODE_SUBAGENT_MODEL`），否则一派子 Agent 就会失败。
+用 Claude Code 接 Kimi 这类模型时，技能说明和 hook 照样由 Claude Code 执行，装法不变。记得把子 Agent 用的模型也指过去，否则一派子 Agent 就会失败：设 `CLAUDE_CODE_SUBAGENT_MODEL`，再加上 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`，不然它只是缺省值，会被派活时指定的模型盖掉。
 
 哪些实际跑过、哪些还没有，见[验证记录](/reference/verification#真实-agent-走完整流程)。
 
@@ -70,6 +72,8 @@ flowmap install
 | 时机 | 做什么 |
 |---|---|
 | 想结束这一轮 | 流程还没走完就拦下来，告诉它下一条命令。同一处进度最多拦 3 次；在等子 Agent 或等你时不拦 |
+| 子 Agent 想结束 | 领的任务还没交卷就拦下来，最多两次。还是走了，就把任务放回去，下次 `next` 重新派，并告诉接手的人可能有半成品。连着三个都这样，停下来问你 |
+| 要起子 Agent | 登记“有人接手了”，这样 `next` 知道该等，还是该提醒主会话去派 |
 | 你发了一句话 | 是「批准 k7qm」这样的，就把原话直接交给引擎，不经过模型转述 |
 | 要运行命令、改文件 | 不让 Agent 自己运行批准命令，也不让它手改运行记录 |
 | 命令运行完 | 进度有变化，就把进度图显示给你看 |
@@ -92,6 +96,16 @@ flowmap install
 ```bash
 flowmap start <流程文件> -w <工作目录> --agent-cmd 'codex exec --sandbox workspace-write -'
 ```
+
+各家可以这样写。Codex 的实际跑过，另外两条是照官方文档写的，还没有实际跑过：
+
+| | `--agent-cmd` |
+|---|---|
+| Codex | `codex exec --sandbox workspace-write -` |
+| Claude Code | `claude -p --permission-mode acceptEdits --allowedTools "Bash,Read,Edit,Write"` |
+| Antigravity | `agy -p "$(cat)" --mode auto`，并在它的 `settings.json` 里允许 `command(flowmap)` |
+
+权限给多大由你定。给得不够，它交不了卷，这一步会算失败，不会当成通过。
 
 每个 `agent` 步骤，引擎都会起一次这条命令，约定如下：
 

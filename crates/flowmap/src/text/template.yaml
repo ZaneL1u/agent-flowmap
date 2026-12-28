@@ -1,0 +1,62 @@
+# 一个能直接跑的最小流程。改完用 `flowmap check` 看有没有问题，
+# 用 `flowmap render <文件> -f text -o -` 看步骤顺序。
+format: flowmap/v1
+id: __ID__
+name: __NAME__
+# Agent 靠这一句决定什么时候用这条流程：写什么情况下用，得到什么
+description: 什么时候用这条流程，走完得到什么
+# 整件事做成是什么样。会写进每一步的任务书
+goal: 做完以后，谁能拿它做什么
+
+inputs:
+  type: object
+  required: [topic]
+  properties:
+    topic: {type: string, minLength: 2, description: 要做的是什么}
+outputs: [result]
+
+# 整条流程的验收：全部步骤走完后，另起一个没参与的 Agent 逐条核实。
+# 每条写成能看出是或否的一句话；没达到就带着证据回到 fix 指的那一步
+accept:
+  - {id: complete, text: 清单里的每一条在成果里都能找到对应的段落, fix: make}
+
+nodes:
+  # 先想清楚再动手：这一步只读，产出一份后面照着做的清单
+  - id: plan
+    type: agent
+    name: 列清单
+    readOnly: true
+    prompt: |-
+      主题：{{inputs.topic}}
+
+      读相关资料，列出成果里必须包含的内容，每条一句话。
+    outputs:
+      - name: plan
+        path: out/plan.json
+        desc: 成果里必须包含的内容
+        # 写了 schema，交卷时引擎会核对格式
+        schema:
+          type: array
+          minItems: 1
+          items: {type: string, minLength: 4}
+    accept:
+      - 每一条都能对应到主题里的一项要求
+
+  - id: make
+    type: agent
+    name: 完成
+    reads: [plan]
+    # 动手后发现清单不成立，可以带着证据退回去，不用将就
+    rejectTo: [plan]
+    prompt: |-
+      按清单逐条完成，写成一份 Markdown。
+    # 只允许改这些路径，交卷时引擎会比对；产物的路径自动算在内
+    writes: [out/**]
+    outputs:
+      - {name: result, path: out/result.md, desc: 成果}
+    accept:
+      # 能用命令判断的就写 run，由引擎亲自跑，最可靠
+      - {text: 有标题, run: grep -q '^# ' out/result.md}
+      - 清单里的每一条都写了，没有只留标题的段落
+
+# 不写 edges 就按上面的顺序一步接一步

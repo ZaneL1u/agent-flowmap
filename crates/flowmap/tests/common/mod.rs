@@ -204,9 +204,14 @@ impl R<'_> {
     }
 
     pub fn next(&self) -> Turn {
+        self.next_in("20")
+    }
+
+    /// 最多等这么多秒。
+    pub fn next_in(&self, wait: &str) -> Turn {
         let o = self
             .t
-            .run(&["next", self.id(), "--wait", "20", "--json"], None);
+            .run(&["next", self.id(), "--wait", wait, "--json"], None);
         let v: Value =
             serde_json::from_str(&o.out).unwrap_or_else(|_| panic!("{}{}", o.out, o.err));
         let text = v["text"].as_str().unwrap().to_string();

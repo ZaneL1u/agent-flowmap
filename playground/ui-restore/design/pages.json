@@ -1,0 +1,20 @@
+{
+  "title": "晴读",
+  "pages": [
+    {
+      "id": "home",
+      "title": "首页",
+      "route": "/",
+      "states": [{ "id": "default", "title": "首页" }]
+    },
+    {
+      "id": "book",
+      "title": "书籍详情",
+      "route": "/book/shanhai",
+      "states": [
+        { "id": "default", "title": "详情" },
+        { "id": "sheet", "title": "设置每日目标的弹层", "init": "await user.click('text=调整目标')" }
+      ]
+    }
+  ]
+}
