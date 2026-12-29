@@ -20,7 +20,7 @@ fn pgrep(p: &str) -> Vec<i32> {
 
 fn kill_driver(r: &R) {
     let v = pgrep(&format!("_drive {}", r.id()));
-    assert!(!v.is_empty());
+    assert_ne!(v, [] as [i32; 0], "没找到后台进程");
     for p in &v {
         drop(Command::new("kill").args(["-9", &p.to_string()]).status());
     }
