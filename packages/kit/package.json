@@ -1,7 +1,7 @@
 {
   "name": "@agent-flowmap/kit",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Write flowmap maps in TypeScript, write steps in TypeScript, import SOPs from other tools.",
   "license": "MIT",
   "homepage": "https://zanel1u.github.io/agent-flowmap/",

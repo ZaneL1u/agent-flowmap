@@ -2,7 +2,15 @@
 
 ## 安装
 
-需要 [Rust](https://rustup.rs/) 1.85 以上。装好以后是一个约 5 MB 的可执行文件，运行时不依赖 Node 或 Python。
+支持 macOS 和 Linux 的 arm64、x64，不支持 Windows（可以在 WSL 里用）。
+
+```bash
+npm install -g @agent-flowmap/cli
+```
+
+pnpm、bun 也可以。装下来的是编译好的可执行文件，前面有一个很薄的 Node 启动器；安装时不运行任何脚本。流程里的脚本步骤用 bash 跑，Alpine 这类默认没有的系统要先装上。
+
+不想经过 Node，就从源码编译，需要 [Rust](https://rustup.rs/) 1.85 以上。装好以后是一个约 5 MB 的可执行文件，运行时不依赖 Node 或 Python。
 
 ```bash
 git clone https://github.com/ZaneL1u/agent-flowmap.git

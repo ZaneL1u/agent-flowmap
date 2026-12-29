@@ -41,6 +41,7 @@ CI 会检查下面这些，本地先跑一遍：
 |---|---|---|
 | `crates/flowmap` | Rust | 引擎和命令行。`src/text/` 里是给 Agent 看的说明，编译进可执行文件 |
 | `packages/kit` | TypeScript | 流程的类型和编写工具、脚本步骤助手、从 Friday / LoopForge 导入。用 tsdown 打包，给 Node 22.18 以上用 |
+| `packages/cli` | TypeScript | npm 包 `@agent-flowmap/cli`：找到这个平台的可执行文件，把自己换成它 |
 | `packages/viewer` | TypeScript | 可视化页面，构建成一个 HTML 嵌进命令行 |
 | `examples` | YAML、TypeScript | 示例流程。`research.json` 是生成的 |
 | `docs` | Markdown | 文档站（VitePress） |
@@ -70,6 +71,22 @@ bun run docs:dev
 
 ```bash
 flowmap render examples/bugfix.yaml -o docs/public/demo/bugfix.html
+```
+
+## 发布 npm 包
+
+`crates/flowmap/Cargo.toml` 和 `packages/cli/package.json` 的版本要一致，不一致时拼包会报错。
+
+```bash
+packages/cli/build.sh target/npm/bin
+bun run build
+bun packages/cli/pack.ts target/npm/bin target/npm/pkg
+```
+
+第一条在 macOS 上运行，需要 rustup（装好 `x86_64-apple-darwin`）和 Docker。拼好以后先发四个平台包，最后发主包，免得有人装到缺平台包的版本：
+
+```bash
+for p in cli-darwin-arm64 cli-darwin-x64 cli-linux-arm64 cli-linux-x64 cli; do npm publish --access public ./target/npm/pkg/$p; done
 ```
 
 ## 报告问题

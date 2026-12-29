@@ -56,13 +56,13 @@ flowchart LR
 
 ## 快速上手
 
-需要 [Rust](https://rustup.rs/) 1.85 以上。
+支持 macOS 和 Linux：
 
 ```bash
-git clone https://github.com/ZaneL1u/agent-flowmap.git
-cd agent-flowmap
-cargo install --path crates/flowmap
+npm install -g @agent-flowmap/cli
 ```
+
+装下来的是编译好的可执行文件，安装时不运行任何脚本。也可以[从源码编译](docs/guide/quickstart.md#安装)。
 
 到你的项目里，把它装进你的 Agent（两份技能说明和 hook，可以重复运行，不动你原有的配置）：
 

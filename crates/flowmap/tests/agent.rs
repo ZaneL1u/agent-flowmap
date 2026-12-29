@@ -336,6 +336,31 @@ fn install_never_overwrites_what_it_cannot_read() {
     assert!(f.is_symlink() && json(&real)["hooks"]["Stop"].is_array());
 }
 
+/// 包管理器装的，真实路径每次升级都变：外层给了固定写法就用它，再装一次也认得出是自己的。
+#[test]
+fn hooks_use_the_stable_name_when_given_one() {
+    let stop = |bin: &str| {
+        let mut t = T::new();
+        fs::create_dir_all(t.path(".git")).unwrap();
+        t.env.push(("FLOWMAP_BIN".into(), bin.into()));
+        for _ in 0..2 {
+            assert_eq!(t.run(&["install", "claude", "--statusline"], None).code, 0);
+        }
+        let v = json(&t.path(".claude/settings.json"));
+        let stop = v["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1, "装两次还是一条");
+        stop[0]["hooks"][0]["command"].as_str().unwrap().to_owned()
+    };
+    let want = |b: &str| format!("command -v {b} >/dev/null 2>&1 && {b} hook stop || true");
+    assert_eq!(stop("flowmap"), want("flowmap"));
+    assert_eq!(stop("/opt/x/bin/flowmap"), want("/opt/x/bin/flowmap"));
+    assert_eq!(stop("/my tools/flowmap"), want("'/my tools/flowmap'"));
+    // 换个目录就找不到、以后认不出来的，不写进配置
+    for bad in ["not-on-path/flowmap", "/opt/fm"] {
+        assert!(!stop(bad).contains(bad));
+    }
+}
+
 /// 装进去的命令真的能被 shell 跑起来；同事没装 flowmap 时也不报错。
 #[test]
 fn installed_command_runs() {

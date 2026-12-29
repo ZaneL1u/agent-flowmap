@@ -1,0 +1,36 @@
+{
+  "name": "@agent-flowmap/cli",
+  "type": "module",
+  "version": "0.2.0",
+  "description": "Give AI agents a flowchart to follow: the engine decides the next step, agents do one step at a time, every step has acceptance criteria.",
+  "license": "MIT",
+  "homepage": "https://zanel1u.github.io/agent-flowmap/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZaneL1u/agent-flowmap.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "agent",
+    "ai",
+    "workflow",
+    "claude-code",
+    "codex"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "flowmap": "dist/flowmap.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepublishOnly": "echo '发布用 bun packages/cli/pack.ts 拼出来的目录，不要直接发这个' && exit 1"
+  }
+}
