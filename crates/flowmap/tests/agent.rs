@@ -98,25 +98,26 @@ fn starting_twice_is_one_run() {
     );
 }
 
+/// 每家的提问工具叫什么都说出来，有没有 hook 都一样，不让用户去敲命令。
 #[test]
-fn asks_differently_with_and_without_hooks() {
-    let t = T::new();
-    let r = asking(&t);
-    ok(r.finish(&r.next().tasks[0], "x"));
-    let n = r.next();
-    let c = r.code();
-    assert!(
-        n.text.contains(&format!("decide {} {c}", r.id())) && !n.text.contains("请在聊天里回复"),
-        "没有 hook 时聊天里回复没有用，要说清楚去哪决定：{}",
-        n.text
-    );
-    bash(&t, "pretool", format!("{BIN} next {}", r.id()));
-    let n = r.next();
-    assert!(
-        n.text.contains("请在聊天里回复") && !n.text.contains(" decide "),
-        "{}",
-        n.text
-    );
+fn asks_with_the_hosts_own_tool() {
+    for (var, tool) in [
+        ("CLAUDE_CODE_SESSION_ID", "AskUserQuestion"),
+        ("CODEX_SESSION_ID", "request_user_input"),
+        ("CURSOR_CONVERSATION_ID", "AskQuestion"),
+        ("OPENCODE_SESSION_ID", "question 工具"),
+        ("GEMINI_CLI", "ask_user"),
+        ("ANTIGRAVITY_CONVERSATION_ID", "ask_question"),
+    ] {
+        let mut t = T::new();
+        t.env.push((var.into(), "s1".into()));
+        let r = asking(&t);
+        ok(r.finish(&r.next().tasks[0], "x"));
+        let n = r.next();
+        let how = format!("decide {} {}", r.id(), r.code());
+        assert!(n.text.contains(tool) && n.text.contains(&how), "{}", n.text);
+        assert!(!n.text.contains("打开终端"), "{}", n.text);
+    }
 }
 
 #[test]
@@ -249,7 +250,7 @@ fn cursor_and_codex_payloads() {
     assert!(v["followup_message"].as_str().unwrap().contains("next"));
     let v = t.hook(
         "pretool",
-        base(json!({"tool_name": "Shell", "tool_input": {"command": "flowmap decide x"}})),
+        base(json!({"tool_name": "Shell", "tool_input": {"command": "flowmap hook prompt"}})),
     );
     assert_eq!(v["permission"], "deny");
 
@@ -290,8 +291,10 @@ fn install_is_repeatable_and_keeps_your_settings() {
         assert!(json(&t.path(p).join("hooks.json"))["hooks"][event][0].is_object());
     }
     for p in [".claude", ".agents"] {
-        let s = fs::read_to_string(t.path(p).join("skills/run-flowmap-workflow/SKILL.md")).unwrap();
-        assert!(s.starts_with("---\nname: run-flowmap-workflow\n"));
+        for n in ["run-flowmap-workflow", "create-flowmap-workflow"] {
+            let s = fs::read_to_string(t.path(p).join(format!("skills/{n}/SKILL.md"))).unwrap();
+            assert!(s.starts_with(&format!("---\nname: {n}\n")));
+        }
     }
     assert!(go(&["install", "claude", "codex", "cursor"]).contains("已是最新"));
     assert_eq!(fs::read_to_string(&f).unwrap(), one, "装几次都一样");
@@ -300,6 +303,18 @@ fn install_is_repeatable_and_keeps_your_settings() {
     go(&["uninstall"]);
     assert_eq!(json(&f), mine, "卸掉后和原来一样");
     assert!(!t.path(".codex/hooks.json").exists() && !t.path(".cursor/hooks.json").exists());
+}
+
+/// 说明里的例子要真的能用，不然 Agent 照抄就错。
+#[test]
+fn example_in_the_writing_guide_passes_check() {
+    let t = T::new();
+    let o = t.run(&["guide", "write"], None).out;
+    let y = o.split("```yaml\n").nth(1).unwrap();
+    let f = t.path("x.yaml");
+    fs::write(&f, y.split("```").next().unwrap()).unwrap();
+    let o = t.run(&["check", f.to_str().unwrap(), "--strict"], None);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
 }
 
 #[test]
@@ -711,10 +726,7 @@ fn antigravity_speaks_its_own_format() {
             ),
         )
     };
-    let v = call(
-        "run_command",
-        json!({"CommandLine": "flowmap decide x abcd"}),
-    );
+    let v = call("run_command", json!({"CommandLine": "flowmap hook prompt"}));
     assert_eq!(v["decision"], "deny");
     let v = call(
         "edit_file",
@@ -727,7 +739,7 @@ fn antigravity_speaks_its_own_format() {
     );
 
     ok(r.submit("a#1", &["--outcome", "human", "--summary", "选哪个？"]));
-    assert!(r.next().text.contains("在聊天里回复"));
+    assert!(r.next().text.contains("ask_question"));
     let word = format!("答复 {} 选甲", r.code());
     let tell = |n: u32, who: &str| {
         t.hook(
@@ -846,4 +858,93 @@ fn a_codex_subagent_is_seen_when_it_starts() {
         "{}",
         n.text
     );
+}
+
+/// 打回以后，还在做旧任务的子 Agent 会抢着写同一批文件：说清要停掉谁，只说一次。
+#[test]
+fn a_voided_subagent_is_called_off_once() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            agent("a", json!({})),
+            agent("slow", json!({})),
+            sh(
+                "check",
+                r#"grep -q 好 a.txt || echo '{"outcome":"rework","issues":["不对"]}' > "$FLOWMAP_RESULT_FILE""#,
+                json!({"rejectTo": ["root"]})
+            ),
+            sh("root", "true", json!({})),
+        ]),
+        json!(["root -> a", "root -> slow", "a -> check"]),
+    );
+    let n = r.next();
+    assert_eq!(n.tasks.len(), 2, "{}", n.text);
+    let a = n.tasks.iter().find(|x| x.starts_with("a#")).unwrap();
+    ok(r.finish(a, "坏"));
+    let mut said = 0;
+    for _ in 0..3 {
+        let n = r.next_in("2");
+        said += usize::from(n.text.contains("TaskStop"));
+    }
+    assert_eq!(said, 1);
+    assert_eq!(r.state()["tasks"]["slow#1"]["recalled"], true);
+}
+
+/// 一问用户，主会话就停在那里：马上能派的活先派出去，再问。
+#[test]
+fn work_is_handed_out_before_asking() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            {"id": "h", "type": "human", "ask": "范围对吗"},
+            sh("prep", "sleep 1", json!({})),
+            agent("dev", json!({})),
+        ]),
+        json!(["prep -> dev"]),
+    );
+    let n = r.next();
+    assert_eq!((n.status.as_str(), n.tasks.len()), ("do", 1), "{}", n.text);
+    assert!(
+        n.text.contains("范围对吗") && n.text.contains("子 Agent 起好就行"),
+        "{}",
+        n.text
+    );
+    assert!(!n.text.contains("不要直接在聊天里问"), "{}", n.text);
+    // 手上已经有一个能派的，后面马上还有：先派手上的，问题压到都派完
+    let r = t.go(
+        json!([
+            {"id": "h", "type": "human", "ask": "范围对吗"},
+            agent("first", json!({})),
+            sh("prep", "sleep 2", json!({})),
+            agent("dev", json!({})),
+        ]),
+        json!(["prep -> dev"]),
+    );
+    let n = r.next();
+    assert_eq!((n.status.as_str(), n.tasks.len()), ("do", 1), "{}", n.text);
+    assert!(
+        !n.text.contains("范围对吗") && n.text.contains("不用等它做完，马上运行"),
+        "{}",
+        n.text
+    );
+    let n = r.next();
+    assert_eq!((n.status.as_str(), n.tasks.len()), ("do", 1), "{}", n.text);
+    assert!(
+        n.tasks[0].starts_with("dev#") && n.text.contains("范围对吗"),
+        "{}",
+        n.text
+    );
+    // 后面的 Agent 步骤要等人答了才有：不等，马上问
+    let r = t.go(
+        json!([
+            {"id": "h", "type": "human", "ask": "范围对吗"},
+            sh("slow", "sleep 20", json!({})),
+            agent("dev", json!({})),
+        ]),
+        json!(["h -> dev", "slow -> dev"]),
+    );
+    let at = std::time::Instant::now();
+    assert_eq!(r.next().status, "ask");
+    assert!(at.elapsed() < Duration::from_secs(8));
+    t.run(&["stop", r.id()], None);
 }

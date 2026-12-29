@@ -172,7 +172,9 @@ fn known(run: &Run, st: &State, key: &str, node: &Node) -> Vec<String> {
             (n.kind == "agent" && !n.auto && !node.verdict && n.for_each.is_none())
                 || (n.kind == "human" && !n.notify)
         }) {
-            l.push(format!("- {}：{}", n.name, one_line(x, 200)));
+            // 用户的原话是要照着做的，多留一些
+            let most = if n.kind == "human" { 800 } else { 200 };
+            l.push(format!("- {}：{}", n.name, one_line(x, most)));
         }
         let items = s.items.iter().flatten();
         for (at, a) in std::iter::once((None, &s.answer))
@@ -254,7 +256,13 @@ fn asked_before(st: &State, key: &str, node: &Node) -> Vec<String> {
     let mut l: Vec<String> = node
         .reject_to
         .iter()
-        .filter_map(|t| st.nodes[t].past.iter().rev().find(|f| f.from == key))
+        .filter_map(|t| {
+            st.nodes[t]
+                .past
+                .iter()
+                .rev()
+                .find(|f| f.from.split(' ').any(|x| x == key))
+        })
         .flat_map(|f| f.issues.iter().map(Issue::line))
         .collect();
     l.dedup();

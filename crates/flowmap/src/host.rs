@@ -83,6 +83,28 @@ pub fn subagent() -> &'static str {
     }
 }
 
+/// 任务作废了，怎么把还在做它的子 Agent 停掉。
+pub fn halt() -> &'static str {
+    match detect() {
+        Some(Host::Claude) => "用 TaskStop",
+        Some(Host::Codex) => "用 close_agent",
+        _ => "用你停掉子 Agent 的工具",
+    }
+}
+
+/// 用哪个工具问用户。有的宿主只在某些模式下给这个工具，所以都要留一条退路。
+pub fn asker() -> &'static str {
+    match detect() {
+        Some(Host::Claude | Host::Kimi) => "用 AskUserQuestion 工具直接问用户",
+        Some(Host::Codex) => "用 request_user_input 工具直接问用户",
+        Some(Host::Cursor) => "用 AskQuestion 工具直接问用户",
+        Some(Host::OpenCode) => "用 question 工具直接问用户",
+        Some(Host::Antigravity) => "用 ask_question 工具直接问用户",
+        Some(Host::Gemini) => "用 ask_user 工具直接问用户",
+        None => "用你的提问工具直接问用户",
+    }
+}
+
 /// 子 Agent 还在做时怎么等最省事。
 pub fn linger() -> &'static str {
     match detect() {

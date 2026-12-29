@@ -1,7 +1,7 @@
 ---
 name: run-flowmap-workflow
 description: 按流程图一步一步执行多步工作（SOP）。用户说「按流程跑」「跑这个 SOP」「有哪些流程」「继续那个流程」，提到 flowmap，或给出一个写着 format: flowmap/v1 的 YAML / JSON 文件时使用。
-allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Bash(flowmap status *) Bash(flowmap report *) Bash(flowmap guide)
+allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Bash(flowmap status *) Bash(flowmap report *) Bash(flowmap decide *) Bash(flowmap guide)
 ---
 
 # 按图执行
@@ -14,7 +14,7 @@ allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Ba
 
 ## 开始
 
-1. `flowmap list` 看有哪些流程、各要什么输入，按说明挑对得上的那一条。用户给了文件就直接用文件。拿不准是哪条，或者没有合适的，就问用户，不要凑合。
+1. `flowmap list` 看有哪些流程、各要什么输入，按说明挑对得上的那一条。用户给了文件就直接用文件。拿不准是哪条，或者没有合适的，就问用户，不要凑合。用户想新建或改一条流程，用 create-flowmap-workflow 技能。
 2. 必填的输入用户没说就问，不要编。
 3. `flowmap start <名字或文件> -i 键=值 -w <工作目录>`
 
@@ -29,13 +29,13 @@ allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Ba
 | 状态 | 你要做的 |
 |---|---|
 | `DO` | 做「现在做」里写的事。写着起新的子 Agent，就用给出的提示词起，一个字都不加；写着由你自己，就自己读任务书做完并交卷 |
-| `ASK` | 把要决定的内容原样告诉用户，然后结束这一轮。你不能替用户决定 |
+| `ASK` | 用你的提问工具直接问用户，得到回答后用输出里的 `flowmap decide` 记下来，再往下走。没有提问工具就在聊天里问。不要让用户去运行命令，也不要替用户选 |
 | `WORKING` | 引擎或子 Agent 还在做，照「然后」里写的等。不要把同一个任务再派一遍 |
 | `DONE` | 告诉用户结果，结束 |
 | `FAILED` | 把原因告诉用户，不要自己绕过去 |
 | `STOPPED` | 告诉用户已停止 |
 
-不是 `DONE`、`ASK`、`FAILED`、`STOPPED`，就不要结束这一轮。
+只有 `DONE`、`FAILED`、`STOPPED`，或者在聊天里问了用户、正等回复时，才能结束这一轮。
 
 ## 不要做
 

@@ -58,6 +58,12 @@ enum Format {
     Text,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Topic {
+    /// 流程怎么写：字段、脚本怎么交结论、完整例子
+    Write,
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// 有哪些流程可以用，各要什么输入
@@ -106,11 +112,12 @@ enum Cmd {
         #[arg(long)]
         target: Option<String>,
     },
-    /// 人工决定（只能在终端里由人运行）
+    /// 记下用户的决定：Agent 问过用户以后运行，也可以由用户在终端里运行
     Decide {
         run: String,
         code: Option<String>,
         action: Option<String>,
+        /// 用户的原话
         #[arg(long)]
         text: Option<String>,
         #[arg(long)]
@@ -154,8 +161,8 @@ enum Cmd {
         #[arg(long, default_value_t = 8790)]
         port: u16,
     },
-    /// 给 Agent 的完整说明：原理、循环、每种输出该怎么办
-    Guide,
+    /// 给 Agent 的完整说明：原理、循环、每种输出该怎么办。`guide write` 是流程怎么写
+    Guide { topic: Option<Topic> },
     /// 把技能说明和 hook 装进 Agent（可以重复运行）
     Install {
         /// 装给谁，可以写多个；不写时装给这台机器上有的
@@ -239,6 +246,7 @@ fn show(run: &Run, wait: f64, as_json: bool, note: &str) -> Result<u8> {
 }
 
 const GUIDE: &str = include_str!("text/guide.md");
+const WRITE: &str = include_str!("text/write.md");
 
 fn scope(global: bool) -> Result<Scope> {
     if global {
@@ -422,13 +430,21 @@ fn go(c: Cmd) -> Result<u8> {
             route,
             target,
         } => {
-            if !std::io::stdin().is_terminal() {
+            let run = find(&run)?;
+            // 做活的那一个不能替用户拍板，只有带流程的主会话能问
+            if std::env::var_os("FLOWMAP_TASK").is_some() || host::worker() == Some(true) {
+                return refuse("决定由主会话去问用户。你有要问的，用任务书末尾的提问命令交上来");
+            }
+            let tty = std::io::stdin().is_terminal();
+            let said = text.as_deref().is_some_and(|t| !t.trim().is_empty());
+            if !tty && (code.is_none() || action.is_none() || !said) {
                 return refuse(
-                    "这个决定只能由用户做：请用户在终端里运行，或在聊天里回复「批准 <代码>」",
+                    "先问用户，再把回答记下来：flowmap decide <运行> <代码> <决定> --text '<用户的原话>'",
                 );
             }
-            let run = find(&run)?;
-            println!("{}", turn::asks(&run, &run.state()?, true));
+            if tty && (code.is_none() || action.is_none()) {
+                println!("{}", turn::asks(&run, &run.state()?));
+            }
             let code = code.map_or_else(|| ask("代码："), Ok)?;
             let word = action.map_or_else(|| ask("决定（批准/打回/继续/答复/重试/终止）："), Ok)?;
             let Some(action) = hooks::verb(&word) else {
@@ -441,13 +457,17 @@ fn go(c: Cmd) -> Result<u8> {
                 &Decision {
                     action,
                     text: &text,
-                    via: "terminal",
+                    via: if tty { "terminal" } else { "agent" },
                     route,
                     target,
                 },
             )?;
             driver::spawn(&run)?;
-            println!("{done}。回到 Agent 的会话里说一声「继续」");
+            if tty {
+                println!("{done}。回到 Agent 的会话里说一声「继续」");
+            } else {
+                println!("{done}\n\n然后：\n{}", engine::cmd(&["next", &run.path()]));
+            }
             Ok(0)
         }
         Cmd::Status { run: None, .. } => {
@@ -554,8 +574,8 @@ fn go(c: Cmd) -> Result<u8> {
             Ok(0)
         }
         Cmd::View { run, port } => render::serve(&find(&run)?, port).map(|()| 0),
-        Cmd::Guide => {
-            print!("{GUIDE}");
+        Cmd::Guide { topic } => {
+            print!("{}", topic.map_or(GUIDE, |Topic::Write| WRITE));
             Ok(0)
         }
         Cmd::Install {
@@ -669,7 +689,7 @@ fn sched_pipe(map: &Path) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    match go(Cli::parse().c.unwrap_or(Cmd::Guide)) {
+    match go(Cli::parse().c.unwrap_or(Cmd::Guide { topic: None })) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
             eprintln!("{e}");

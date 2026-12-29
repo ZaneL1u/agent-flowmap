@@ -30,11 +30,13 @@ export const readJson = <T = any>(name: string): T => json(artifactPath(name)) a
 
 const result = (r: object): void => writeFileSync(need('FLOWMAP_RESULT_FILE'), JSON.stringify(r))
 
-export function pass(summary = '', route?: string): void {
+/** `warnings`：通过了，但要让用户知道的事，例如哪项检查没做成 */
+export function pass(summary = '', route?: string, warnings: string[] = []): void {
   return result({
     outcome: 'pass',
     summary,
     ...(route && { route }),
+    ...(warnings.length > 0 && { warnings }),
   })
 }
 /** 没通过：带着问题打回 rejectTo 里的步骤 */

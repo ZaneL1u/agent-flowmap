@@ -3,7 +3,7 @@
 //! - `stop`：手里还有没交卷的任务就想结束这一轮时，拦下来并告诉它下一条命令；
 //! - `substop`：子 Agent 没交卷就想结束时，同样拦下来；拦不住就把任务放回去重新派；
 //! - `prompt`：用户在聊天里回复「批准 k7qm」，由宿主把原话交给引擎，不经过模型转述；
-//! - `pretool`：不让 Agent 自己替用户做决定，也不让它改运行记录；
+//! - `pretool`：不让子 Agent 记录用户的决定，也不让谁手改运行记录；
 //! - `progress`：每走一步，把进度图直接显示给用户，不经过模型，也不花 token；
 //! - `session`：压缩或恢复会话之后，提醒还有一条流程没走完。
 //!
@@ -58,11 +58,14 @@ static SAY: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static BANNED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bflowmap['"]?\s+(decide|hook|_drive)\b"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"\bflowmap['"]?\s+(hook|_drive)\b"#).unwrap());
+
+static DECIDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\bflowmap['"]?\s+decide\b"#).unwrap());
 
 /// 会推进流程的命令：运行它们之后，进度可能变了。
 static MOVES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\bflowmap['"]?\s+(start|run|next|submit|retry|resume)\b"#).unwrap()
+    Regex::new(r#"\bflowmap['"]?\s+(start|run|next|submit|decide|retry|resume)\b"#).unwrap()
 });
 
 /// 三种说法：Codex 和 Claude Code 一样；Cursor、Antigravity 各有各的字段。
@@ -442,7 +445,7 @@ fn record(path: &str) -> bool {
 fn pretool(i: &In) -> Result<Value> {
     seen(i, &i.order)?;
     if i.shell() && MOVES.is_match(&i.command) && !i.session.is_empty() {
-        // 留个记号：这个会话的 hook 在工作，停下等人时就可以让用户直接在聊天里回复
+        // 留个记号：这个会话的 hook 在工作，停下等人时能不能指望它
         write(&home(Some(&i.cwd)).join("hooks").join(slug(&i.session)), "")?;
     }
     let edits = match i.tool.as_str() {
@@ -454,7 +457,9 @@ fn pretool(i: &In) -> Result<Value> {
         _ => false,
     };
     let why = if i.shell() && BANNED.is_match(&i.command) {
-        "这个决定只能由用户做。把要决定的内容告诉用户，让用户在聊天里回复，然后结束这一轮"
+        "这是引擎和宿主自己用的命令"
+    } else if i.sub && i.shell() && DECIDE.is_match(&i.command) {
+        "决定由主会话去问用户。你有要问的，用任务书末尾的提问命令交上来"
     } else if edits {
         "运行记录由引擎维护，不能手改。产物写到任务书里说的工作目录"
     } else {

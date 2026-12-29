@@ -45,6 +45,8 @@ weekly  写周报（flows/weekly.yaml）
 
 ## 新建一条
 
+最省事的是[让 Agent 来做](/guide/create)。想自己写，就从模板开始：
+
 ```bash
 flowmap new 写周报
 ```

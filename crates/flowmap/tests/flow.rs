@@ -367,38 +367,90 @@ fn gate(t: &T) -> R<'_> {
 }
 
 #[test]
-fn agent_cannot_approve() {
+fn agent_asks_then_records() {
     let t = T::new();
     let r = gate(&t);
     let (n, c) = (r.next(), r.code());
-    assert!(
-        n.status == "ask"
-            && n.text.contains("可以发布吗")
-            && n.text.contains("r.md")
-            && n.text.contains(&c)
+    assert_eq!(n.status, "ask");
+    for has in [
+        "可以发布吗",
+        "r.md",
+        "AskUserQuestion",
+        "不要让用户去运行命令",
+        "--text '<用户的原话>'",
+        &c,
+    ] {
+        assert!(n.text.contains(has), "{has}\n{}", n.text);
+    }
+    // 没带用户的原话，就是还没问过
+    for bad in [vec![], vec!["--text", " "]] {
+        let o = t.run(&[&["decide", r.id(), &c, "批准"][..], &bad].concat(), None);
+        assert!(o.code == 2 && o.err.contains("先问用户"), "{}", o.err);
+    }
+    assert!(!r.work.join("shipped").exists());
+    let say =
+        |word: &str, text: &str| t.run(&["decide", r.id(), &r.code(), word, "--text", text], None);
+    let o = say("打回", "数字不对");
+    assert!(o.code == 0 && o.out.contains(" next "), "{}", o.err);
+    assert_eq!(r.next().status, "ask");
+    assert_eq!(say("批准", "可以，发吧").code, 0);
+    assert_eq!(r.next().status, "ok");
+    let e = r.events("human.decided");
+    assert!(e.len() == 2 && e[1]["via"] == "agent" && e[1]["text"] == "可以，发吧");
+}
+
+/// 用户批准时说的话，后面做事的人要看得到。
+#[test]
+fn what_the_user_said_reaches_the_next_agent() {
+    let t = T::new();
+    let r = t.go(
+        json!([{"id": "h", "type": "human", "ask": "行吗"}, agent("a", json!({}))]),
+        json!(["h -> a"]),
     );
-    let o = t.run(&["decide", r.id(), &c, "批准", "--text", ""], None);
-    assert!(o.code == 2 && o.err.contains("只能由用户做"));
-    let bash = |c: String| {
-        t.hook(
-            "pretool",
-            json!({"tool_name": "Bash", "tool_input": {"command": c}}),
-        )
+    r.next();
+    let said = format!("{}断言一起改", "按推荐；".repeat(80));
+    let o = t.run(
+        &["decide", r.id(), &r.code(), "批准", "--text", &said],
+        None,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert_eq!(r.next().tasks, ["a#1"]);
+    assert!(r.brief("a#1").contains("断言一起改"));
+}
+
+/// 做活的那一个不能替用户拍板，谁也不能手改记录。
+#[test]
+fn only_the_lead_records_decisions() {
+    let mut t = T::new();
+    let (id, dir, work, c) = {
+        let r = gate(&t);
+        r.next();
+        (r.id().to_string(), r.dir.clone(), r.work.clone(), r.code())
     };
+    let bash = |who: Value, c: String| {
+        let mut d = json!({"tool_name": "Bash", "tool_input": {"command": c}});
+        d["agent_id"] = who;
+        t.hook("pretool", d)
+    };
+    let decide = format!("{BIN} decide {id} {c} 批准 --text 好");
+    assert!(bash(Value::Null, decide.clone()).is_null());
+    assert_eq!(
+        bash(json!("sub"), decide)["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    assert!(!bash(Value::Null, format!("{BIN} hook prompt")).is_null());
+    assert!(bash(Value::Null, format!("{BIN} next {id}")).is_null());
     let edit = |f: std::path::PathBuf| {
         t.hook(
             "pretool",
             json!({"tool_name": "Write", "tool_input": {"file_path": f}}),
         )
     };
-    assert_eq!(
-        bash(format!("{BIN} decide {} {c} 批准", r.id()))["hookSpecificOutput"]["permissionDecision"],
-        "deny"
-    );
-    assert!(bash(format!("{BIN} next {}", r.id())).is_null());
-    assert!(!edit(r.dir.join("state.json")).is_null());
-    assert!(edit(r.work.join("a.txt")).is_null());
-    assert!(!r.work.join("shipped").exists());
+    assert!(!edit(dir.join("state.json")).is_null());
+    assert!(edit(work.join("a.txt")).is_null());
+    t.env.push(("FLOWMAP_TASK".into(), "a#1".into()));
+    let o = t.run(&["decide", &id, &c, "批准", "--text", "好"], None);
+    assert!(o.code == 2 && o.err.contains("主会话"), "{}", o.err);
 }
 
 #[test]
@@ -439,6 +491,40 @@ fn user_approves_in_chat() {
     );
     assert_eq!(r.next().status, "ok");
     assert!(r.events("human.decided").iter().all(|e| e["via"] == "chat"));
+}
+
+/// 脚本拿不准时停下问人，答复要交到重跑的那个脚本手里。
+#[test]
+fn script_asks_and_gets_the_answer() {
+    let t = T::new();
+    let ask = r#"if [ -n "$FLOWMAP_ANSWER" ]; then printf %s "$FLOWMAP_ANSWER" > "got$FLOWMAP_ITEM_KEY"
+        else echo '{"outcome":"human","summary":"选甲还是乙？"}' > "$FLOWMAP_RESULT_FILE"; fi"#;
+    let each = json!({"forEach": {"items": "l"}});
+    let list = json!({"outputs": [{"name": "l", "path": "l.json"}]});
+    let r = t.go(
+        json!([
+            sh(
+                "one",
+                ask,
+                json!({"outputs": [{"name": "got", "path": "got"}]})
+            ),
+            sh("list", r#"echo '["x"]' > l.json"#, list),
+            sh("each", ask, each),
+        ]),
+        json!(["one -> list", "list -> each"]),
+    );
+    for said in ["乙", "甲"] {
+        let n = r.next();
+        assert!(n.status == "ask" && n.text.contains("选甲还是乙"));
+        if said == "乙" {
+            let v = t.chat(&format!("批准 {}", r.code())).to_string();
+            assert!(v.contains("缺少产物 got"), "没有产物不能直接放行：{v}");
+        }
+        t.chat(&format!("答复 {} {said}", r.code()));
+    }
+    assert_eq!(r.next().status, "ok");
+    assert_eq!(r.read("got"), "乙");
+    assert_eq!(r.read("gotx"), "甲");
 }
 
 #[test]
@@ -710,4 +796,193 @@ fn artifact_content_in_templates() {
     );
     let e = t.try_go(top("{{artifacts.nope}}"), &[]).err().unwrap();
     assert!(e.contains("{{artifacts.nope}} 没有上游节点产出"), "{e}");
+}
+
+/// dev.txt 里没写自己的名字就打回；每跑一次在 ran 里记一笔。
+fn wants(id: &str, more: Value) -> Value {
+    let run = format!(
+        r#"echo {id} >> ran; grep -q {id} dev.txt || echo '{{"outcome":"rework","issues":[{{"title":"{id} 不对"}}]}}' > "$FLOWMAP_RESULT_FILE""#
+    );
+    let mut n = sh(id, &run, json!({"rejectTo": ["dev"], "gather": true}));
+    n.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    n
+}
+
+#[test]
+fn gathered_checks_send_everything_back_at_once() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            agent("dev", json!({"maxReworks": 1})),
+            wants("lint", json!({})),
+            wants("test", json!({})),
+            wants("size", json!({"gather": false})),
+            sh("ship", "touch shipped", json!({})),
+        ]),
+        json!([
+            "dev -> lint",
+            "lint -> test",
+            "test -> size",
+            "size -> ship"
+        ]),
+    );
+    ok(r.finish(&r.next().tasks[0], "什么都没写"));
+    let n = r.next();
+    let b = r.brief(&n.tasks[0]);
+    assert!(b.contains("lint 不对") && b.contains("test 不对"), "{b}");
+    assert_eq!(
+        r.read("ran"),
+        "lint\ntest\n",
+        "没写 gather 的不在问题没解决时往下跑"
+    );
+    let e = r.events("node.rework");
+    assert_eq!(e.len(), 1, "两项检查合成一次返工");
+    assert_eq!(e[0]["by"], json!(["lint", "test"]));
+
+    // 只剩一项没通过，次数用完：停下来问，接受以后继续往下走，没解决的留到最后
+    ok(r.finish(&n.tasks[0], "test size"));
+    let n = r.next();
+    assert_eq!(n.status, "ask", "{}", n.text);
+    assert!(
+        n.text.contains("已返工 1 次") && n.text.contains("lint 不对"),
+        "{}",
+        n.text
+    );
+    assert!(!r.read("ran").contains("size"), "等人决定时后面不能先跑");
+    t.chat(&format!("批准 {}", r.code()));
+    let n = r.next();
+    assert_eq!(n.status, "ok", "{}", n.text);
+    assert!(
+        n.text.contains("还有 1 条没解决") && n.text.contains("lint 不对"),
+        "{}",
+        n.text
+    );
+    assert_eq!(r.read("ran"), "lint\ntest\nlint\ntest\nsize\n");
+    assert!(r.work.join("shipped").exists());
+}
+
+#[test]
+fn gathered_checks_side_by_side() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            agent("dev", json!({"maxReworks": 1})),
+            wants("lint", json!({})),
+            wants("test", json!({})),
+            sh("ship", "touch shipped", json!({})),
+        ]),
+        json!(["dev -> lint", "dev -> test", "lint -> ship", "test -> ship"]),
+    );
+    ok(r.finish(&r.next().tasks[0], "空的"));
+    let n = r.next();
+    let b = r.brief(&n.tasks[0]);
+    assert!(b.contains("lint 不对") && b.contains("test 不对"), "{b}");
+    ok(r.finish(&n.tasks[0], "还是空的"));
+    let n = r.next();
+    assert_eq!(n.status, "ask", "{}", n.text);
+    assert_eq!(
+        r.state()["waits"].as_object().unwrap().len(),
+        1,
+        "一起问一次"
+    );
+    t.chat(&format!("继续 {} 先改 lint", r.code()));
+    let n = r.next();
+    let b = r.brief(&n.tasks[0]);
+    assert!(
+        b.contains("lint 不对") && b.contains("test 不对") && b.contains("先改 lint"),
+        "{b}"
+    );
+    ok(r.finish(&n.tasks[0], "空"));
+    assert_eq!(r.next().status, "ask");
+    t.chat(&format!("终止 {}", r.code()));
+    assert_eq!(r.next().status, "failed", "终止以后不再打回");
+    assert!(!r.work.join("shipped").exists());
+}
+
+/// 一项在记着、另一项过了：过了的不白跑，但返工后都要重查。
+#[test]
+fn gathered_items_keep_what_passed() {
+    let t = T::new();
+    let check = |id: &str, word: &str| {
+        let run = format!(
+            "import json,os;bad=[k for k in ('home','set') if '{word}' in open(f'p/{{k}}.txt').read()];json.dump({{'outcome':'rework' if bad else 'pass','issues':[{{'item':k,'title':k+' {word}'}} for k in bad]}},open(os.environ['FLOWMAP_RESULT_FILE'],'w'))"
+        );
+        sh(
+            id,
+            &run,
+            json!({"shell": "python", "rejectTo": ["dev"], "gather": true}),
+        )
+    };
+    let r = t.go(
+        json!([
+            sh("plan", r#"echo '{"pages":[{"key":"home"},{"key":"set"}]}' > plan.json"#, json!({"outputs": [{"name": "plan", "path": "plan.json"}]})),
+            agent("dev", json!({"forEach": {"items": "plan#/pages"}, "outputs": [{"name": "page", "path": "p/{{item.key}}.txt"}]})),
+            check("one", "太大"),
+            check("two", "太慢"),
+        ]),
+        json!(["plan -> dev", "dev -> one", "one -> two"]),
+    );
+    let mut made = 0;
+    for _ in 0..8 {
+        let n = r.next();
+        if n.status == "ok" {
+            break;
+        }
+        for x in n.tasks {
+            let bad = x == "dev[home]#1";
+            r.put(
+                &format!("p/{}.txt", if x.contains("home") { "home" } else { "set" }),
+                if bad { "太大 太慢" } else { "好" },
+            );
+            ok(r.submit(&x, &[]));
+            made += 1;
+        }
+    }
+    assert_eq!(made, 3, "只重做有问题的那一项，而且只重做一次");
+    let b = r.brief("dev[home]#2");
+    assert!(b.contains("home 太大") && b.contains("home 太慢"), "{b}");
+}
+
+#[test]
+fn gather_needs_somewhere_to_send_back() {
+    let t = T::new();
+    let bad = |n: Value| t.try_go(json!({"nodes": [n]}), &[]).err().unwrap();
+    assert!(bad(sh("a", "true", json!({"gather": true}))).contains("gather"));
+}
+
+#[test]
+fn warnings_reach_the_user() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            sh(
+                "check",
+                r#"echo '{"summary":"过了","warnings":["端到端测试没跑：缺浏览器"]}' > "$FLOWMAP_RESULT_FILE""#,
+                json!({})
+            ),
+            {"id": "h", "type": "human", "ask": "可以发布吗"},
+            sh("z", "true", json!({}))
+        ]),
+        json!(["check -> h", "h -> z"]),
+    );
+    let n = r.next();
+    assert!(
+        n.status == "ask" && n.text.contains("缺浏览器"),
+        "{}",
+        n.text
+    );
+    t.chat(&format!("批准 {}", r.code()));
+    let n = r.next();
+    assert!(
+        n.status == "ok" && n.text.contains("还有 1 条没解决") && n.text.contains("缺浏览器"),
+        "{}",
+        n.text
+    );
+    let o = t.run(&["report", r.id()], None).out;
+    assert!(
+        o.contains("## 还没解决的") && o.contains("缺浏览器") && o.contains("## 时间"),
+        "{o}"
+    );
 }

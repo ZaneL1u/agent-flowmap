@@ -50,7 +50,7 @@ flowchart LR
 - **换个弱一点的模型，走法不变。** 每次输出的第一行是状态，最后一行是下一条命令，不靠模型记住流程。我们拿 Haiku 和 Codex 的小模型[实际跑过](docs/reference/verification.md#真实-agent-走完整流程)。
 - **进度看得见。** 走过的、手里的、后面的，终端、对话、状态栏、网页里都是同一张图。
 - **确定的事不经过模型。** 脚本、HTTP 请求、检查命令由引擎直接执行。
-- **Agent 不能替你批准。** 决定只能来自你的终端，或者由宿主 hook 直接转交的你的原话。
+- **要你拍板时，Agent 直接问你。** 在 Claude Code 里弹它的选择题，在 Codex 里用它的提问方式，点一下就接着跑，不用敲命令。你的原话记在验收单里。
 - **条件分支、汇合、并行、逐项展开、打回限次**都有，写在图里，开跑前一次检查完。
 - **一个可执行文件**，约 5 MB，不用部署服务，运行时不依赖 Node 或 Python。
 
@@ -64,19 +64,23 @@ cd agent-flowmap
 cargo install --path crates/flowmap
 ```
 
-到你的项目里，把它装进你的 Agent（技能说明和 hook，可以重复运行，不动你原有的配置）：
+到你的项目里，把它装进你的 Agent（两份技能说明和 hook，可以重复运行，不动你原有的配置）：
 
 ```bash
 flowmap install
 ```
 
-用 Codex 的话，还要信任这个项目，再在 `/hooks` 里信任刚装的几条。再建一条自己的流程，或者先把 [`examples/bugfix.yaml`](examples/bugfix.yaml) 放进 `flows/`：
+用 Codex 的话，还要信任这个项目，再在 `/hooks` 里信任刚装的几条。
 
-```bash
-flowmap new weekly
+**做一条流程**，直接对 Agent 说。它会读材料、拆步骤、写验收标准，再试跑一遍（[怎么做的](docs/guide/create.md)）：
+
+```text
+把 docs/release-sop.md 转成工作流
 ```
 
-然后直接对 Agent 说要做的事，或者点名“按 bugfix 这个流程修一下……”。流程多了怎么管，见[流程库](docs/guide/library.md)。
+也可以自己写：`flowmap new weekly` 会生成一条能直接跑的模板。或者先把 [`examples/bugfix.yaml`](examples/bugfix.yaml) 放进 `flows/`。
+
+**跑一条流程**，对 Agent 说要做的事，或者点名“按 bugfix 这个流程修一下……”。流程多了怎么管，见[流程库](docs/guide/library.md)。
 
 想一直看着走到哪了，另开一个终端：
 
@@ -148,7 +152,7 @@ JSON 也认，字段一样，用 `flowmap convert` 互转。流程很大时可�
 
 | | 技能说明 | hook |
 |---|---|---|
-| Claude Code、Codex | 有 | 拦提前收工和没交卷就走、聊天里批准、自动显示进度 |
+| Claude Code、Codex | 有 | 拦提前收工和没交卷就走、自动显示进度 |
 | Antigravity、Cursor | 有 | 同上，但进度要用 `flowmap watch` 看 |
 | Kimi Code、OpenCode、Gemini CLI 等 | 有 | 不装 |
 
@@ -162,9 +166,9 @@ JSON 也认，字段一样，用 `flowmap convert` 互转。流程很大时可�
 | `watch` / `status` / `view` | 终端里一直看进度；看一眼；浏览器里实时看 |
 | `list` / `new` | 有哪些流程、什么时候用；建一条新的 |
 | `check` / `render` / `convert` | 检查流程，一次报出全部问题，`--strict` 连写得含糊的也算不通过；画成图；YAML 和 JSON 互转 |
-| `decide` / `report` | 你来做决定；验收单：每条标准谁验的、凭什么 |
+| `report` | 验收单：每条标准谁验的、凭什么 |
 | `stop` / `resume` / `retry` | 停、续、从某一步重来 |
-| `start` / `next` / `submit` | 给 Agent 用的：开始；现在该做什么；交卷 |
+| `start` / `next` / `submit` / `decide` | 给 Agent 用的：开始；现在该做什么；交卷；记下你的决定 |
 
 ## 文档
 

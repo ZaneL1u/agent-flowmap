@@ -64,7 +64,7 @@ Agent 这一侧要学的，只有一份[四十来行的技能说明](/guide/agen
 | `progress.rs` | 终端里的进度图和一行进度 |
 | `render.rs` | 网页、mermaid、验收单、本机服务 |
 | `schema.rs` `tpl.rs` | JSON Schema 校验、`{{…}}` 模板 |
-| `text/` | 给 Agent 看的技能说明和完整说明，编译进可执行文件 |
+| `text/` | 给 Agent 看的两份技能说明、完整说明和写法说明，编译进可执行文件 |
 | `main.rs` | 命令行 |
 
 脚本层是 TypeScript：

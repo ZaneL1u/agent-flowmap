@@ -10,8 +10,8 @@ use crate::sched;
 use crate::schema;
 use crate::spec::{By, Criterion, Graph, Node, load};
 use crate::store::{
-    Feedback, Issue, Meta, Proof, Run, Slot, State, Status, Task, Wait, all_runs, dump, epoch,
-    home, now, slug, task_slug, write,
+    Feedback, Held, Issue, Meta, Proof, Run, Slot, State, Status, Task, Wait, all_runs, dump,
+    epoch, home, now, slug, task_slug, write,
 };
 use crate::tpl::{artifacts, deep, render, text};
 use crate::turn;
@@ -487,6 +487,7 @@ pub fn hold(
         "approval" => &["approve", "reject", "stop"],
         "rework_limit" => &["continue", "approve", "stop"],
         "question" => &["answer", "stop"],
+        "script_question" => &["answer", "approve", "reject", "stop"],
         _ => &["approve", "retry", "reject", "stop"],
     };
     let can = !run.g().nodes[key].reject_to.is_empty();
@@ -542,18 +543,104 @@ fn void(st: &mut State, keys: &HashSet<String>) {
         .retain(|k, _| !keys.contains(k.split('[').next().unwrap_or(k)));
 }
 
-/// 打回：目标和受影响的下游重来，问题写进返工者的任务书。
+/// 检查没通过。写了 `gather` 的先记着，等后面连着的检查也查完，由 [`flush`] 一起打回；其余的马上打回。
+fn turn_back(
+    run: &Run,
+    st: &mut State,
+    key: &str,
+    target: &str,
+    issues: Vec<Issue>,
+    routes: Vec<String>,
+) -> Result<()> {
+    let g = run.g();
+    // 没通过时选不出后面走哪条的，没法接着查
+    let on = sched::route(g, key, &routes, &|n| work::read_artifact(run, st, n));
+    let (true, Ok(d)) = (g.nodes[key].gather, on) else {
+        return rework(run, st, &[key], target, issues, false, None);
+    };
+    st.event(
+        "node.held",
+        json!({"node": key, "target": target, "issues": issues}),
+    );
+    let n = &mut st.nodes[key];
+    let said = format!(
+        "没通过，{} 条问题先记着，等其他检查查完一起打回",
+        issues.len()
+    );
+    (n.ended, n.summary, n.routes) = (Some(now()), Some(said), routes);
+    n.held = Some(Held {
+        target: target.into(),
+        issues,
+    });
+    sched::succeed(g, st, key, d);
+    Ok(())
+}
+
+/// 这一步就是在替记着的问题等人：人定了不再返工，就都不用记了。
+fn drop_held(st: &mut State, key: &str) {
+    if st.nodes[key].held.is_some() {
+        st.nodes.values_mut().for_each(|n| n.held = None);
+    }
+}
+
+/// 把记着的问题合成一次打回，返工的人一次看全。
+pub fn flush(run: &Run, st: &mut State) -> Result<()> {
+    let (by, target, issues) = gathered(run.g(), st);
+    let by: Vec<&str> = by.iter().map(String::as_str).collect();
+    rework(run, st, &by, &target, issues, false, None)
+}
+
+/// 记着的问题：(哪几项检查，退回哪一步，全部问题)。
+fn gathered(g: &Graph, st: &State) -> (Vec<String>, String, Vec<Issue>) {
+    let mut held: Vec<(&String, &Held)> = st
+        .nodes
+        .iter()
+        .filter_map(|(k, n)| Some((k, n.held.as_ref()?)))
+        .collect();
+    held.sort_by_key(|(k, _)| g.ancestors(k).len());
+    let target = g
+        .earliest(held.iter().map(|(_, h)| &h.target))
+        .cloned()
+        .unwrap_or_default();
+    let issues = held
+        .iter()
+        .flat_map(|(k, h)| {
+            let target = &target;
+            h.issues.iter().map(move |i| Issue {
+                title: format!("【{}】{}", g.nodes[*k].name, i.title),
+                fix: i
+                    .fix
+                    .clone()
+                    .or_else(|| (h.target != *target).then(|| h.target.clone())),
+                ..i.clone()
+            })
+        })
+        .collect();
+    let by = held.iter().map(|(k, _)| (*k).clone()).collect();
+    (by, target, issues)
+}
+
+/// 打回：目标和受影响的下游重来，问题写进返工者的任务书。`by` 有几个，就是几项检查合在一起打回。
 pub fn rework(
     run: &Run,
     st: &mut State,
-    by: &str,
+    by: &[&str],
     target: &str,
     issues: Vec<Issue>,
     force: bool,
     who: Option<&str>,
 ) -> Result<()> {
     let g = run.g();
-    let keys = sched::plan_rework(g, by, target)?;
+    let mut keys = HashSet::new();
+    for b in by {
+        let own = st.nodes[*b].held.as_ref().map(|h| h.target.clone());
+        keys.extend(sched::plan_rework(g, b, own.as_deref().unwrap_or(target))?);
+    }
+    let names: String = by
+        .iter()
+        .map(|b| format!("「{}」", g.nodes[*b].name))
+        .collect();
+    let last = by.last().copied().unwrap_or_default();
     if !force && sched::exhausted(g, st, target) {
         let lines: String = issues
             .iter()
@@ -561,15 +648,16 @@ pub fn rework(
             .map(|i| format!("\n{}", tail(&i.line(), 400)))
             .collect();
         let why = format!(
-            "{} 已返工 {} 次，仍没通过「{}」：{lines}",
+            "{} 已返工 {} 次，仍没通过{names}：{lines}",
             g.nodes[target].name,
             g.cap(target),
-            g.nodes[by].name
         );
+        // 记着问题的检查已经算走过了，等人决定时要把它后面的路重新关上
+        g.out(last).for_each(|e| st.edges[&e.id] = None);
         hold(
             run,
             st,
-            by,
+            last,
             None,
             "rework_limit",
             why,
@@ -639,14 +727,12 @@ pub fn rework(
     for (k, v) in split {
         let n = &mut st.nodes[&k];
         n.reworks += 1;
-        let from = by;
-        let by = who.map_or_else(
-            || format!("「{}」没通过，第 {} 次", g.nodes[by].name, n.reworks),
-            String::from,
-        );
         let f = Feedback {
-            by,
-            from: from.into(),
+            by: who.map_or_else(
+                || format!("{names}没通过，第 {} 次", n.reworks),
+                String::from,
+            ),
+            from: by.join(" "),
             issues: v,
         };
         if !f.issues.is_empty() {
@@ -691,7 +777,7 @@ fn settle_items(run: &Run, st: &mut State, key: &str) {
         .collect();
     if !back.is_empty() {
         let t = run.g().nodes[key].reject_to[0].clone();
-        if let Err(e) = rework(run, st, key, &t, back, false, None) {
+        if let Err(e) = turn_back(run, st, key, &t, back, vec![]) {
             fail_node(st, key, &e);
         }
     } else if bad {
@@ -725,6 +811,23 @@ fn finish_ok(run: &Run, st: &mut State, key: &str, routes: Vec<String>, summary:
     sched::succeed(run.g(), st, key, d);
 }
 
+/// 通过了但还没解决的事：(步骤名, 说明)。给了 `before` 就只看它的上游。
+pub fn leftover<'a>(g: &'a Graph, st: &'a State, before: Option<&str>) -> Vec<(&'a str, &'a str)> {
+    let up = before.map(|k| g.ancestors(k));
+    g.nodes
+        .iter()
+        .filter(|(k, _)| up.as_ref().is_none_or(|u| u.contains(*k)))
+        .flat_map(|(k, n)| {
+            let s = &st.nodes[k];
+            let each = s.items.iter().flatten().flat_map(|(_, x)| &x.left);
+            s.left
+                .iter()
+                .chain(each)
+                .map(|t| (n.name.as_str(), t.as_str()))
+        })
+        .collect()
+}
+
 /// 一个任务的结果。
 #[derive(Default)]
 pub struct Done {
@@ -733,6 +836,8 @@ pub struct Done {
     pub routes: Vec<String>,
     pub issues: Vec<Issue>,
     pub target: Option<String>,
+    /// 通过了，但还没解决、要让用户知道的事
+    pub left: Vec<String>,
     /// 重试也没用
     pub fatal: bool,
     pub proofs: Vec<(String, bool, By, String)>,
@@ -812,7 +917,7 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         let kind = if kind == "agent" {
             "question"
         } else {
-            "attention"
+            "script_question"
         };
         let why = if r.summary.is_empty() {
             "需要人处理".into()
@@ -903,7 +1008,7 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
                     .filter(|f| to.contains(f)),
             );
             let target = to.iter().find(short).or(by_issue).unwrap_or(&to[0]).clone();
-            return rework(run, st, &key, &target, r.issues, false, None);
+            return turn_back(run, st, &key, &target, r.issues, r.routes);
         }
     }
     if r.outcome == "fail" {
@@ -917,6 +1022,7 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         }
         return Ok(());
     }
+    st.slot(&key, item).left = r.left;
     if item.is_some() {
         let s = st.slot(&key, item);
         (s.status, s.summary, s.routes) = (Status::Ok, Some(brief), r.routes);
@@ -1132,6 +1238,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                 routes: s.routes,
                 issues: s.issues,
                 target: s.target,
+                left: vec![],
                 fatal: false,
                 proofs,
             };
@@ -1439,6 +1546,16 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
             // 先试算，分支没选就别把这次等待消费掉
             sched::route(g, key, &routes, &|n| work::read_artifact(run, st, n))?;
         }
+        if d.action == "approve" && w.kind == "script_question" {
+            let ctx = ctx_of(run, node, item_value(run, key, item)?)?;
+            let bad = work::check_outputs(run, node, &ctx, None)?;
+            if !bad.is_empty() {
+                return refuse(format!(
+                    "这一步的产物还没有，批准了后面也用不了：{}。请答复它的问题",
+                    bad.join("；")
+                ));
+            }
+        }
         st.waits.shift_remove(code);
         st.event(
             "human.decided",
@@ -1446,16 +1563,25 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
         );
         match d.action {
             "approve" => {
-                let note = if said.is_empty() {
-                    "用户批准".to_string()
+                let who = if d.via == "agent" {
+                    "用户批准（Agent 转述）"
                 } else {
-                    format!("用户批准：{said}")
+                    "用户批准"
+                };
+                let note = if said.is_empty() {
+                    who.to_string()
+                } else {
+                    format!("{who}：{said}")
                 };
                 let own: Proofs = node
                     .by(By::Human)
                     .map(|c| (c.id.clone(), true, By::Human, note.clone()))
                     .collect();
                 prove(st, key.into(), code, own);
+                drop_held(st, key);
+                if w.kind == "rework_limit" {
+                    st.nodes[key].left = w.issues.iter().map(|i| i.title.clone()).collect();
+                }
                 if item.is_none() {
                     finish_ok(run, st, key, routes, note);
                 } else {
@@ -1478,7 +1604,7 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
                 rework(
                     run,
                     st,
-                    key,
+                    &[key],
                     &t,
                     vec![Issue::new(said, "")],
                     true,
@@ -1490,10 +1616,14 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
                 if !said.is_empty() {
                     v.push(Issue::new("用户补充", said));
                 }
+                let by = match st.nodes[key].held {
+                    Some(_) => gathered(g, st).0,
+                    None => vec![key.to_string()],
+                };
                 rework(
                     run,
                     st,
-                    key,
+                    &by.iter().map(String::as_str).collect::<Vec<_>>(),
                     w.target.as_deref().unwrap_or_default(),
                     v,
                     true,
@@ -1523,6 +1653,7 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
                 } else {
                     format!("用户终止：{said}")
                 };
+                drop_held(st, key);
                 if item.is_none() {
                     fail(st, key, why);
                 } else {

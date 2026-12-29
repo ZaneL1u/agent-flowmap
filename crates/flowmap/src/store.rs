@@ -94,9 +94,15 @@ impl Issue {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feedback {
     pub by: String,
-    /// 是哪个节点打回的；用户打回时是人工验收那一步
+    /// 是哪个节点打回的，几项检查一起打回时用空格隔开；用户打回时是人工验收那一步
     #[serde(default)]
     pub from: String,
+    pub issues: Vec<Issue>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Held {
+    pub target: String,
     pub issues: Vec<Issue>,
 }
 
@@ -129,12 +135,19 @@ pub struct Slot {
     pub answer: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub back: Vec<Issue>,
+    /// 写了 `gather` 的检查没通过：先记在这里，等连着的几项都查完一起打回
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
+    /// 通过了但还有没解决的事，走到人那里和走完时都要说
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keep: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<IndexMap<String, Slot>>,
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "字段和落盘的 JSON 一一对应")]
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
@@ -157,6 +170,9 @@ pub struct Task {
     /// 真有人接手了：看见子 Agent 起来，或者它交过卷。打印过提示词不算，那段输出可能没人看到
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub taken: bool,
+    /// 作废以后，已经请主会话把做它的子 Agent 停掉了
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recalled: bool,
     /// 领了任务、没交卷就结束的子 Agent 有几个
     #[serde(skip_serializing_if = "none")]
     pub dropped: u32,

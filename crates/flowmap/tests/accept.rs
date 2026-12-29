@@ -409,6 +409,28 @@ fn write_scope() {
 }
 
 #[test]
+fn write_scope_inside_nested_repo() {
+    let t = T::new();
+    repo(&t);
+    let r = t
+        .try_go(
+            json!({"nodes": [agent("a", json!({"writes": ["ws/src/**", "a.txt"]}))]}),
+            &["-w", t.path("").to_str().unwrap()],
+        )
+        .unwrap();
+    let w = t.path("ws");
+    let a = r.next().tasks.remove(0);
+    r.put("ws/src/x.py", "22");
+    r.put("ws/conf.py", "22");
+    refused(r.finish(&a, "x"), "不该改的文件：ws/conf.py（");
+    git(&w, &["commit", "-qam", "y"]);
+    refused(r.finish(&a, "x"), "ws/conf.py");
+    git(&w, &["reset", "-q", "HEAD~1"]);
+    git(&w, &["checkout", "-q", "conf.py"]);
+    ok(r.finish(&a, "x"));
+}
+
+#[test]
 fn reviewer_cannot_touch_files_even_when_rejecting() {
     let t = T::new();
     let ws = repo(&t);

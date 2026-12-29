@@ -50,6 +50,7 @@ const COMMON: &[&str] = &[
     "retries",
     "rejectTo",
     "maxReworks",
+    "gather",
     "outputs",
     "forEach",
     "accept",
@@ -163,6 +164,9 @@ pub struct Node {
     pub retries: u32,
     pub reject_to: Vec<String>,
     pub max_reworks: Option<u32>,
+    /// 没通过时先记着，等连着的几项检查都查完再一起打回
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gather: bool,
     pub outputs: Vec<Output>,
     pub for_each: Option<ForEach>,
     pub accept: Vec<Criterion>,
@@ -999,6 +1003,7 @@ impl Expand {
         for k in [
             "rejectTo",
             "maxReworks",
+            "gather",
             "outputs",
             "forEach",
             "timeout",
@@ -1207,6 +1212,11 @@ fn check(g: &Graph) -> Vec<String> {
         if !matches!(n.on_fail.as_deref(), None | Some("fail" | "rework")) {
             bad.push(format!("{k}：onFail 只能是 fail 或 rework"));
         }
+        if n.gather && (n.reject_to.is_empty() || n.kind == "human") {
+            bad.push(format!(
+                "{k}：gather 是给检查用的，要同时写 rejectTo，人工步骤不能写"
+            ));
+        }
         if n.on_fail.as_deref() == Some("rework") && n.reject_to.is_empty() {
             bad.push(format!("{k}：onFail=rework 要同时写 rejectTo"));
         }
@@ -1345,7 +1355,13 @@ pub fn lint(g: &Graph) -> Vec<String> {
             k.as_str()
         };
         let within = |x: &String| k.is_empty() || x == k || x.starts_with(&format!("{k}/"));
+        // 全是脚本的环节结果是算出来的；里面有步骤能把活退回来的，也有人管
+        let inside = || g.nodes.iter().filter(|(x, _)| within(x));
+        let covered = !k.is_empty()
+            && (inside().all(|(_, n)| n.kind != "agent")
+                || inside().any(|(_, n)| n.reject_to.iter().any(&within)));
         if s.accept.is_empty()
+            && !covered
             && !g
                 .stages
                 .iter()

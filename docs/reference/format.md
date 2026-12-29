@@ -44,6 +44,7 @@ flowmap convert 流程.json 流程.yaml
 | `join` | 多条入边时 `all`（缺省）还是 `any` |
 | `forEach` | `{items: "产物#/指针" 或 "inputs#/指针", parallel}`，按清单逐项展开，每项一个任务，用 `{{item.字段}}` 取值 |
 | `rejectTo` `maxReworks` | 能退回哪些上游步骤，本环节里没有就往外层找；这一步最多被打回几次，超过就问人 |
+| `gather` | 要和 `rejectTo` 一起写。没通过时先记着，等后面同样写了 `gather` 的检查都查完，问题合成一次打回。没写的步骤要等问题解决了才会跑 |
 | `timeout` `retries` | 秒；自动重试次数 |
 
 ## 各类步骤
@@ -58,8 +59,9 @@ flowmap convert 流程.json 流程.yaml
 | `FLOWMAP_ARTIFACTS` | JSON 文件的路径，产物名 → 存档路径 |
 | `FLOWMAP_INPUT_<名字>` | 单个输入 |
 | `FLOWMAP_ITEM` `FLOWMAP_ITEM_KEY` | 逐项展开时手里这一项 |
-| `FLOWMAP_RESULT_FILE` | 可选：把结论写到这里，`{"outcome": "pass" / "rework" / "human", "summary", "route", "issues", "target"}` |
+| `FLOWMAP_RESULT_FILE` | 可选：把结论写到这里，`{"outcome": "pass" / "rework" / "human", "summary", "route", "issues", "target", "warnings"}`。`warnings` 是通过了但要让用户知道的事；写 `human` 会停下来把 `summary` 问用户，答复后重跑这个脚本 |
 | `FLOWMAP_FLOW_DIR` | 流程文件所在的目录。流程带着自己的脚本时用它来找：`bash "$FLOWMAP_FLOW_DIR/steps/打分.sh"`。验收标准的 `run` 里也能用 |
+| `FLOWMAP_ANSWER` | 这个脚本停下来问过用户时，用户的答复。问过几次，按先后用空行隔开 |
 | `FLOWMAP_RUN` `FLOWMAP_TASK` `FLOWMAP_WORKSPACE` | |
 
 **`http`**：`request`（`url` `method` `headers` `body`）、`expect`（缺省 2xx）、`secrets`、`once`。第一个 `outputs` 会存下响应。

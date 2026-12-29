@@ -2,13 +2,14 @@
 
 use crate::brief::who;
 use crate::driver;
-use crate::engine::{cmd, result, word};
+use crate::engine::{cmd, leftover, result, word};
 use crate::error::Result;
 use crate::host;
 use crate::progress;
+use crate::render::one_line;
 use crate::sched;
 use crate::spec::By;
-use crate::store::{Proof, Run, State, Status, epoch, now};
+use crate::store::{Proof, Run, State, Status, Task, Wait, epoch, now};
 use crate::work::tail;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -45,9 +46,36 @@ pub fn order(run: &Run, tid: &str) -> String {
     )
 }
 
-/// 停下等人时要转告用户的内容。`chat`：装了 hook，用户在聊天里回复就行。
-pub fn asks(run: &Run, st: &State, chat: bool) -> String {
-    let mut l = vec!["需要用户决定（你不能代答）。把下面的内容原样告诉用户：".to_string()];
+/// 每种决定是什么意思，`--text` 里写什么。
+fn means(action: &str) -> &'static str {
+    match action {
+        "approve" => "就这样，往下走",
+        "reject" => "退回去改，写清楚改什么",
+        "continue" => "按列出的问题再改一轮，可以补充要求",
+        "answer" => "回答它的问题，写用户选的或说的，不要加别的话",
+        "retry" => "再试一次",
+        _ => "整条流程到此为止",
+    }
+}
+
+/// 停下等人时要问什么。由带流程的 Agent 直接问，问完用一条命令记下来，用户不用碰终端。
+pub fn asks(run: &Run, st: &State) -> String {
+    let mut l = vec![
+        format!(
+            "需要用户决定。现在做：{}。没有这个工具，就在聊天里把问题写出来，结束这一轮等回复。",
+            host::asker()
+        ),
+        "- 不要让用户去运行命令，也不要替用户选：没问过、没得到回答，就不能记。".into(),
+        "- 「要看的」你先读，把要决定的事用几句话讲清楚，用户不打开文件也能答。".into(),
+    ];
+    let pick = |w: &Wait| {
+        ["approve", "reject"]
+            .iter()
+            .all(|a| w.actions.iter().any(|x| x == a))
+    };
+    if st.waits.values().any(pick) {
+        l.push("- 里面有几处要拿主意，就各问一题，推荐的放第一个选项。全按推荐是批准，有一处不一样是打回。两种都把每处选了什么写进 --text，后面做事的人看得到。".into());
+    }
     for (c, w) in &st.waits {
         l.push(String::new());
         l.push(format!(
@@ -58,39 +86,50 @@ pub fn asks(run: &Run, st: &State, chat: bool) -> String {
                 .map_or(String::new(), |i| format!("（{i}）"))
         ));
         l.push(tail(&w.reason, 2400));
+        let left = leftover(run.g(), st, Some(&w.node));
+        if !left.is_empty() {
+            l.push("  到这一步还没解决的，一起告诉用户：".into());
+            l.extend(unsolved(&left, "  "));
+        }
         l.extend(
             w.show
                 .iter()
                 .filter_map(|n| st.artifacts.get(n))
                 .map(|a| format!("  要看的：{}", run.work().join(&a.path).display())),
         );
+        l.push("  可以选：".into());
+        l.extend(
+            w.actions
+                .iter()
+                .map(|a| format!("  - {}：{}", word(a), means(a))),
+        );
         let labs = sched::labels(run.g(), &w.node);
-        if !labs.is_empty() {
-            l.push(format!("  批准时要选分支：{}", labs.join(" / ")));
-        }
-        if chat {
-            let say = w.actions.iter().map(|a| {
-                let need = match a.as_str() {
-                    "reject" => " 原因",
-                    "answer" => " 内容",
-                    _ => "",
-                };
-                format!("「{} {c}{need}」", word(a))
-            });
-            l.push(format!(
-                "  请在聊天里回复其中一句：{}",
-                say.collect::<Vec<_>>().join("　")
-            ));
+        let route = if labs.is_empty() {
+            ""
         } else {
-            let can: Vec<&str> = w.actions.iter().map(|a| word(a)).collect();
-            l.push(format!(
-                "  请用户自己打开终端运行下面这条命令，按提示选 {}（在聊天里回复没有用）：\n  {}",
-                can.join(" / "),
-                cmd(&["decide", &run.path(), c])
-            ));
-        }
+            l.push(format!("  批准时还要选一条分支：{}", labs.join(" / ")));
+            " --route '<分支，只在批准时写>'"
+        };
+        l.push(format!(
+            "  用户回答后运行：\n  {} '<选的那个>' --text '<用户的原话>'{route}",
+            cmd(&["decide", &run.path(), c])
+        ));
     }
     l.join("\n")
+}
+
+/// 一条一行，太多就只列前面的，其余的在验收单里。
+fn unsolved(left: &[(&str, &str)], pre: &str) -> Vec<String> {
+    const MOST: usize = 12;
+    let mut l: Vec<String> = left
+        .iter()
+        .take(MOST)
+        .map(|(n, t)| format!("{pre}- {n}：{}", one_line(t, 240)))
+        .collect();
+    if left.len() > MOST {
+        l.push(format!("{pre}- 还有 {} 条，见验收单", left.len() - MOST));
+    }
+    l
 }
 
 /// `next` 的一次回答。文字版和 JSON 版说的是同一件事。
@@ -129,8 +168,74 @@ impl Turn {
     }
 }
 
+/// 作废的任务可能还有子 Agent 在做，会和返工的人抢着改同一批文件：请主会话停掉它，每个只说一次。
+fn recall(run: &Run) -> Result<Option<String>> {
+    if !host::delegates() {
+        return Ok(None);
+    }
+    let stale = |t: &Task| t.void && !t.recalled && t.handed.is_some() && t.kind == "agent";
+    let inline = |t: &Task| run.g().nodes[&t.node].inline;
+    if !run.state()?.tasks.values().any(|t| stale(t) && !inline(t)) {
+        return Ok(None);
+    }
+    let gone: Vec<String> = run.tx(|s| {
+        Ok(s.tasks
+            .iter_mut()
+            .filter(|(_, t)| stale(t) && !inline(t))
+            .map(|(tid, t)| {
+                t.recalled = true;
+                let name = &run.g().nodes[&t.node].name;
+                format!(
+                    "- {name}（提示词里写的是 {}/brief.md）",
+                    run.task_dir(tid).display()
+                )
+            })
+            .collect())
+    })?;
+    Ok(Some(format!(
+        "先停掉做下面这些任务的子 Agent，{}：任务已经作废，它再写会和后面的人改到同一批文件。已经结束的不用管：\n{}\n",
+        host::halt(),
+        gone.join("\n")
+    )))
+}
+
+/// 有问题要问、又马上有新任务可派时，问题最多先压这么久（秒）。
+const PATIENT: i64 = 120;
+
+/// 等着的问题以外，马上会有新任务可派：引擎正在跑，后面有只等脚本的 Agent 步骤。
+/// 问用户会把主会话占住，所以先等这些任务出来、派出去，再问。等得太久就不等了，不让用户干等。
+fn soon(run: &Run, st: &State) -> bool {
+    let g = run.g();
+    #[expect(clippy::cast_possible_truncation, reason = "秒数远小于 i64 上限")]
+    let now = epoch() as i64;
+    let old = |w: &Wait| progress::at(&w.since).is_none_or(|t| now - t > PATIENT);
+    if st.waits.values().any(old) {
+        return false;
+    }
+    let over = |k: &String| matches!(st.nodes[k].status, Status::Ok | Status::Skipped);
+    let quick = |k: &String| {
+        !matches!(g.nodes[k].kind.as_str(), "agent" | "human")
+            && matches!(st.nodes[k].status, Status::Running | Status::Pending)
+    };
+    g.real().any(|k| {
+        g.nodes[k].kind == "agent"
+            && st.nodes[k].status == Status::Pending
+            && g.ancestors(k).iter().all(|a| over(a) || quick(a))
+    })
+}
+
 /// 现在该做什么。可以反复运行，不会推进流程，也不会重复派活。
 pub fn next(run: &Run, wait: f64) -> Result<Turn> {
+    let mut t = step(run, wait)?;
+    if host::worker() != Some(true) {
+        if let Some(s) = recall(run)? {
+            t.body = format!("{s}\n{}", t.body);
+        }
+    }
+    Ok(t)
+}
+
+fn step(run: &Run, wait: f64) -> Result<Turn> {
     let begun = Instant::now();
     let end = begun + Duration::from_secs_f64(wait);
     let again = cmd(&["next", &run.path()]);
@@ -158,7 +263,7 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
         std::thread::sleep(Duration::from_millis(80));
     }
     let own = run.meta.agent_cmd.is_some();
-    let (st, opened, fresh, news) = loop {
+    let (mut st, opened, fresh, mut news) = loop {
         let busy = driver::alive(run)?;
         let st = run.state()?;
         let opened: Vec<String> = st
@@ -178,7 +283,7 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
             .filter(|(_, w)| !w.shown)
             .map(|(c, _)| c.clone())
             .collect();
-        let ready = !sched::ready(run.g(), &st).is_empty();
+        let ready = !sched::ready(run.g(), &st).is_empty() || sched::due(run.g(), &st);
         let quiet = !busy && !ready;
         let over = st.status != Status::Running;
         // 派出去的子 Agent 还没交卷：可能还在后台跑，先等，不要马上又说一遍把它派出去
@@ -189,7 +294,7 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
                 .all(|t| !run.g().nodes[&st.tasks[t].node].inline);
         if over
             || !fresh.is_empty()
-            || !news.is_empty()
+            || (!news.is_empty() && (quiet || own || !soon(run, &st)))
             || (quiet && !out && (!opened.is_empty() || !st.waits.is_empty()))
         {
             break (st, opened, fresh, news);
@@ -221,6 +326,20 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+    // 手上的任务先派出去；马上还有别的任务可派时，问题留到下一次再问
+    let hold = !news.is_empty()
+        && !fresh.is_empty()
+        && host::delegates()
+        && fresh
+            .iter()
+            .all(|t| !run.g().nodes[&st.tasks[t].node].inline)
+        && st.waits.values().all(|w| !w.shown)
+        && soon(run, &st);
+    let bar = strip(run, &st);
+    if hold {
+        news.clear();
+        st.waits.clear();
+    }
     // 派发要登记，这样重复运行 next 时能分清"新任务"和"已经派出去的"
     let fresh = if fresh.is_empty() && news.is_empty() {
         fresh
@@ -242,7 +361,7 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
     };
     let turn = |status, body: Vec<String>, say: &str, run_: Option<String>| Turn {
         status,
-        strip: strip(run, &st),
+        strip: bar.clone(),
         body: body.join("\n"),
         then: (say.into(), run_),
         tasks: vec![],
@@ -254,8 +373,8 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
     if opened.is_empty() {
         return Ok(turn(
             "ask",
-            vec![asks(run, &st, host::hooked(run))],
-            "结束这一轮，等用户回复。用户决定之后再运行：",
+            vec![asks(run, &st)],
+            "问到回答、用上面的命令记下以后，运行：",
             Some(again),
         ));
     }
@@ -291,18 +410,35 @@ pub fn next(run: &Run, wait: f64) -> Result<Turn> {
         ));
     }
     if !st.waits.is_empty() {
-        l.extend([String::new(), asks(run, &st, host::hooked(run))]);
+        let first = if subs.is_empty() {
+            "上面的做完，再处理下面这件事。"
+        } else {
+            "子 Agent 起好就行，不用等它做完，接着处理下面这件事。"
+        };
+        l.extend([String::new(), first.into(), asks(run, &st)]);
+    }
+    if hold {
+        l.push(
+            "还有一件事要问用户，先不用管：马上还有任务要派，派完再问，用户想多久都不耽误它们。"
+                .into(),
+        );
     }
     l.extend([
         String::new(),
-        "流程还没走完，不要在这里结束。有疑问要问用户，用任务书末尾的提问命令交上来，不要直接在聊天里问：那样流程不知道你在等人。".into(),
+        if st.waits.is_empty() {
+            "流程还没走完，不要在这里结束。有疑问要问用户，用任务书末尾的提问命令交上来，不要直接在聊天里问：那样流程不知道你在等人。".into()
+        } else {
+            "流程还没走完，不要在这里结束。做任务时有别的疑问，用任务书末尾的提问命令交上来。".into()
+        },
     ]);
-    let mut t = turn(
-        "do",
-        l,
-        "上面的做完（交卷返回 ACCEPTED）之后，马上运行：",
-        Some(again),
-    );
+    let say = if hold {
+        "子 Agent 起好就行，不用等它做完，马上运行："
+    } else if st.waits.is_empty() || subs.is_empty() {
+        "上面的做完（交卷返回 ACCEPTED）之后，马上运行："
+    } else {
+        "子 Agent 起好、用户的回答也记下之后，马上运行："
+    };
+    let mut t = turn("do", l, say, Some(again));
     t.tasks = todo.iter().map(|tid| job(run, &st, tid, old)).collect();
     Ok(t)
 }
@@ -347,7 +483,7 @@ fn pending(run: &Run, st: &State, opened: &[String], again: String) -> Turn {
         "起好以后，等它交卷，再运行：".into()
     };
     if !st.waits.is_empty() {
-        l.extend([String::new(), asks(run, st, host::hooked(run))]);
+        l.extend([String::new(), asks(run, st)]);
     }
     Turn {
         status: if off.is_empty() { "working" } else { "do" },
@@ -386,6 +522,11 @@ fn over(run: &Run, st: &State) -> (&'static str, Vec<String>, String, Option<Str
                     String::new()
                 };
                 l.push(format!("验收标准达到 {ok} 条（{parts}）{left}。"));
+            }
+            let left = leftover(run.g(), st, None);
+            if !left.is_empty() {
+                l.push(format!("还有 {} 条没解决，要告诉用户：", left.len()));
+                l.extend(unsolved(&left, ""));
             }
             let out = list("outputs");
             if !out.is_empty() {

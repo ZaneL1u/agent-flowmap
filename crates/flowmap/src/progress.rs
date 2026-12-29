@@ -71,6 +71,12 @@ pub fn mark(s: Status) -> &'static str {
     }
 }
 
+/// 没通过、先记着的检查也算走过了，但不能画成通过。
+pub fn sign(st: &State, k: &str, s: Status) -> &'static str {
+    let held = s == Status::Ok && st.nodes[k].held.is_some();
+    mark(if held { Status::Failed } else { s })
+}
+
 fn live(s: Status) -> bool {
     matches!(s, Status::Running | Status::Waiting | Status::Failed)
 }
@@ -93,19 +99,24 @@ fn rank<'a>(g: &'a Graph, k: &'a str, seen: &mut HashMap<&'a str, usize>) -> usi
     r
 }
 
-fn span(from: &str, to: Option<&str>) -> Option<String> {
-    let at = |s: &str| {
-        jiff::Timestamp::strptime("%Y-%m-%dT%H:%M:%S%z", s)
-            .ok()
-            .map(jiff::Timestamp::as_second)
-    };
-    #[expect(clippy::cast_possible_truncation, reason = "秒数远小于 i64 上限")]
-    let end = to.map_or(Some(epoch() as i64), at)?;
-    Some(match (end - at(from)?).max(0) {
+pub fn at(s: &str) -> Option<i64> {
+    jiff::Timestamp::strptime("%Y-%m-%dT%H:%M:%S%z", s)
+        .ok()
+        .map(jiff::Timestamp::as_second)
+}
+
+pub fn lasted(s: i64) -> String {
+    match s.max(0) {
         s if s < 60 => format!("{s} 秒"),
         s if s < 3600 => format!("{} 分", s / 60),
         s => format!("{} 时 {} 分", s / 3600, s % 3600 / 60),
-    })
+    }
+}
+
+fn span(from: &str, to: Option<&str>) -> Option<String> {
+    #[expect(clippy::cast_possible_truncation, reason = "秒数远小于 i64 上限")]
+    let end = to.map_or(Some(epoch() as i64), at)?;
+    Some(lasted(end - at(from)?))
 }
 
 pub fn count(g: &Graph, st: &State) -> (usize, usize) {
@@ -181,6 +192,9 @@ impl<'a> View<'a> {
         if s.reworks > 0 {
             v.push(format!("第 {} 遍", s.reworks + 1));
         }
+        if s.held.is_some() && u.status == Status::Ok {
+            v.push("没通过，等其他检查查完一起打回".into());
+        }
         match u.status {
             Status::Skipped => v.push("不走这条".into()),
             Status::Waiting if u.node.kind != "enter" => v.push("等你决定".into()),
@@ -197,7 +211,9 @@ impl<'a> View<'a> {
     }
 
     fn line(&self, u: &Unit, open: bool, pre: &str, lane: &str) -> String {
+        let sign = sign(self.st, u.key, u.status);
         let code = match u.status {
+            Status::Ok if sign == "✗" => "31",
             Status::Ok => "32",
             Status::Failed => "31",
             Status::Running => "1;36",
@@ -217,7 +233,7 @@ impl<'a> View<'a> {
         format!(
             "{}{} {text}{gap}{}",
             self.paint("2", &format!("{pre}{lane}")),
-            self.paint(code, mark(u.status)),
+            self.paint(code, sign),
             self.paint("2", &note)
         )
     }
@@ -301,12 +317,12 @@ impl<'a> View<'a> {
     }
 
     /// 真正在做的步骤（不算环节这层壳），按先后排。
-    fn steps(&self, want: impl Fn(Status) -> bool) -> Vec<&'a Node> {
-        let mut v: Vec<(&usize, &Node)> = self
+    fn steps(&self, want: impl Fn(Status) -> bool) -> Vec<(&'a String, &'a Node)> {
+        let mut v: Vec<(&usize, (&String, &Node))> = self
             .g
             .real()
             .filter(|k| want(self.st.nodes[*k].status))
-            .map(|k| (&self.ranks[k.as_str()], &self.g.nodes[k]))
+            .map(|k| (&self.ranks[k.as_str()], (k, &self.g.nodes[k])))
             .collect();
         v.sort_by_key(|x| x.0);
         v.into_iter().map(|x| x.1).collect()
@@ -364,8 +380,10 @@ pub fn plan(g: &Graph) -> String {
 pub fn strip(run: &Run, st: &State, style: Style) -> String {
     let v = View::new(run.g(), st, style);
     let mut parts = vec![];
-    if let Some(n) = v.steps(|s| s == Status::Ok).last() {
-        parts.push(v.paint("32", &format!("✓ {}", n.name)));
+    if let Some((k, n)) = v.steps(|s| s == Status::Ok).last() {
+        let sign = sign(st, k, Status::Ok);
+        let code = if sign == "✗" { "31" } else { "32" };
+        parts.push(v.paint(code, &format!("{sign} {}", n.name)));
     }
     let now: Vec<String> = run
         .g()
@@ -392,7 +410,7 @@ pub fn strip(run: &Run, st: &State, style: Style) -> String {
         );
         parts.push(v.paint("1;36", &t));
     }
-    if let Some(n) = v.steps(|s| s == Status::Pending).first() {
+    if let Some((_, n)) = v.steps(|s| s == Status::Pending).first() {
         parts.push(v.paint("2", &format!("· {}", n.name)));
     }
     format!(

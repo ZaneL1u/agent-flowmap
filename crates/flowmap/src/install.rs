@@ -9,9 +9,11 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-const SKILL: &str = include_str!("text/SKILL.md");
 /// 技能的名字就要说清是干什么的：有的宿主（Codex 0.176 起）只把名字给模型看，不给说明。
-const NAME: &str = "run-flowmap-workflow";
+const SKILLS: [(&str, &str); 2] = [
+    ("run-flowmap-workflow", include_str!("text/SKILL.md")),
+    ("create-flowmap-workflow", include_str!("text/create.md")),
+];
 /// 0.1.0 用过的名字，装新的、卸载时顺手清掉。
 const OLD: &str = "agent-flowmap";
 static OURS: LazyLock<Regex> =
@@ -84,7 +86,7 @@ fn user_dir(var: &str, default: &str) -> Result<PathBuf> {
     }
 }
 
-fn skill_file(a: Agent, s: &Scope) -> Result<PathBuf> {
+fn skills_dir(a: Agent, s: &Scope) -> Result<PathBuf> {
     let base = match (a, s) {
         (Agent::Claude, Scope::Project(p)) => p.join(".claude"),
         (Agent::Claude, Scope::Global) => user_dir("CLAUDE_CONFIG_DIR", ".claude")?,
@@ -92,7 +94,16 @@ fn skill_file(a: Agent, s: &Scope) -> Result<PathBuf> {
         (_, Scope::Project(p)) => p.join(".agents"),
         (_, Scope::Global) => user_dir("", ".agents")?,
     };
-    Ok(base.join("skills").join(NAME).join("SKILL.md"))
+    Ok(base.join("skills"))
+}
+
+/// 每个技能：(该在哪个文件, 该是什么内容)。
+fn skill_files(a: Agent, s: &Scope) -> Result<Vec<(PathBuf, &'static str)>> {
+    let d = skills_dir(a, s)?;
+    Ok(SKILLS
+        .iter()
+        .map(|(n, t)| (d.join(n).join("SKILL.md"), *t))
+        .collect())
 }
 
 fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
@@ -294,9 +305,10 @@ pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
     };
     for &a in agents {
         l.push(format!("{}（{}）", a.name(), s.word()));
-        let f = skill_file(a, s)?;
-        l.push(line(save(&f, SKILL)?, "技能说明", &f));
-        drop_old(&f)?;
+        for (f, text) in skill_files(a, s)? {
+            l.push(line(save(&f, text)?, "技能说明", &f));
+        }
+        drop_old(&skills_dir(a, s)?)?;
         let Some(f) = hook_file(a, s)?.filter(|_| o.hooks) else {
             continue;
         };
@@ -356,10 +368,8 @@ pub fn install(agents: &[Agent], s: &Scope, o: &Options) -> Result<String> {
 }
 
 /// 清掉旧名字的那一份，否则同一个技能会出现两次。只认自己写的。
-fn drop_old(new: &Path) -> Result<bool> {
-    let Some(d) = new.ancestors().nth(2).map(|p| p.join(OLD)) else {
-        return Ok(false);
-    };
+fn drop_old(skills: &Path) -> Result<()> {
+    let d = skills.join(OLD);
     let f = d.join("SKILL.md");
     let mine =
         std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with(&format!("---\nname: {OLD}\n")));
@@ -367,7 +377,7 @@ fn drop_old(new: &Path) -> Result<bool> {
         std::fs::remove_file(&f)?;
         let _ = std::fs::remove_dir(d);
     }
-    Ok(mine)
+    Ok(())
 }
 
 pub fn uninstall(agents: &[Agent], s: &Scope) -> Result<String> {
@@ -375,12 +385,13 @@ pub fn uninstall(agents: &[Agent], s: &Scope) -> Result<String> {
     for &a in agents {
         l.push(format!("{}（{}）", a.name(), s.word()));
         // .agents/skills 是几家共用的，点名卸了谁就一起没了，写清楚
-        let f = skill_file(a, s)?;
-        drop_old(&f)?;
-        if let Some(d) = f.parent().filter(|_| f.is_file()) {
-            std::fs::remove_file(&f)?;
-            let _ = std::fs::remove_dir(d); // 里面还有别的文件就留着
-            l.push(format!("  ✓ 删掉技能说明：{}", f.display()));
+        drop_old(&skills_dir(a, s)?)?;
+        for (f, _) in skill_files(a, s)? {
+            if let Some(d) = f.parent().filter(|_| f.is_file()) {
+                std::fs::remove_file(&f)?;
+                let _ = std::fs::remove_dir(d); // 里面还有别的文件就留着
+                l.push(format!("  ✓ 删掉技能说明：{}", f.display()));
+            }
         }
         if let Some(f) = hook_file(a, s)?.filter(|f| f.is_file()) {
             let mut c = read(&f)?;
@@ -414,17 +425,21 @@ pub fn doctor() -> Result<(String, bool)> {
         let mut skill = false;
         let mut v = vec![];
         for s in &scopes {
-            let old = std::fs::read_to_string(skill_file(a, s)?).ok();
+            let files = skill_files(a, s)?;
+            let old: Vec<_> = files
+                .iter()
+                .filter_map(|(f, t)| Some(std::fs::read_to_string(f).ok()? == *t))
+                .collect();
             let h = has_hooks(a, s)?;
             hooked += usize::from(h);
-            skill |= old.is_some();
-            let t = match &old {
-                None => "没装",
-                Some(x) if x == SKILL => "已装",
-                Some(_) => {
-                    bad = true;
-                    "旧版，重新 install 一次"
-                }
+            skill |= !old.is_empty();
+            let t = if old.is_empty() {
+                "没装"
+            } else if old.len() == files.len() && old.iter().all(|same| *same) {
+                "已装"
+            } else {
+                bad = true;
+                "旧版，重新 install 一次"
             };
             let h = match (a, h) {
                 (Agent::Other, _) => "这类 Agent 不装",

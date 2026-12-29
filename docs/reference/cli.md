@@ -1,6 +1,6 @@
 # 命令行
 
-这些命令主要是给 Agent 用的，每次输出的末尾都会告诉它下一条命令。你平时会用到的只有 `install`、`watch`、`view`、`decide` 和 `report`。
+这些命令主要是给 Agent 用的，每次输出的末尾都会告诉它下一条命令。你平时会用到的只有 `install`、`watch`、`view` 和 `report`。
 
 `<运行>` 可以写运行名，也可以写运行目录的路径。`next` 不写时，取唯一在跑的那条；没有在跑的，取最近开始的一条。`<流程>` 是 [YAML 或 JSON 文件](/reference/format)，也可以是 `flowmap list` 里的名字。
 
@@ -8,10 +8,10 @@
 
 | 命令 | 做什么 |
 |---|---|
-| `flowmap install [claude] [codex] [cursor] [antigravity] [other]` | 装[技能说明和 hook](/guide/agents)。不写装给谁时，装给这台机器上有的。`--global` 装到全局，`--no-hooks` 只装技能说明，`--statusline` 加 Claude Code 状态栏，`--force` 另一处已经装过也照装 |
+| `flowmap install [claude] [codex] [cursor] [antigravity] [other]` | 装[两份技能说明和 hook](/guide/agents)。不写装给谁时，装给这台机器上有的。`--global` 装到全局，`--no-hooks` 只装技能说明，`--statusline` 加 Claude Code 状态栏，`--force` 另一处已经装过也照装 |
 | `flowmap uninstall` | 去掉，你自己的配置不动。`--global` 去掉全局的 |
 | `flowmap doctor` | 看装成什么样了 |
-| `flowmap guide` | 给 Agent 看的完整说明。不带任何参数运行 `flowmap` 也是它 |
+| `flowmap guide` | 给 Agent 看的完整说明。不带任何参数运行 `flowmap` 也是它。`flowmap guide write` 是流程怎么写：字段、脚本怎么交结论、一个完整例子 |
 
 ## 写流程时
 
@@ -31,7 +31,7 @@
 | `flowmap start <流程>` | 开始一次运行，跑到需要 Agent、需要人或结束为止。别名 `run`。同样的流程、输入和目录已经在跑时，接着那一次 |
 | `flowmap next [运行]` | 现在该做什么。可以反复运行，不会推进流程。别名 `continue` |
 | `flowmap submit <运行> <任务>` | Agent 交卷。完整命令印在任务书末尾，不用自己拼 |
-| `flowmap decide <运行> [代码] [决定]` | 人做决定，只能在真终端里运行。不写代码和决定时会逐个问 |
+| `flowmap decide <运行> <代码> <决定> --text <用户的原话>` | Agent 问过你以后，把你的决定记下来。完整命令印在 `ASK` 的输出里。你也可以自己在终端里运行，不写后面几项会逐个问 |
 
 ### 输出的第一行
 
@@ -40,7 +40,7 @@
 | 状态 | 意思 |
 |---|---|
 | `DO` | 有任务要 Agent 做 |
-| `ASK` | 停下来等用户决定 |
+| `ASK` | 要用户决定，Agent 该去问了 |
 | `WORKING` | 引擎或子 Agent 还在做，再运行一次 `next` |
 | `DONE` `FAILED` `STOPPED` | 走完、失败、被停止 |
 
@@ -75,10 +75,10 @@
 
 | 决定 | 什么时候能用 |
 |---|---|
-| 批准 | 人工验收、返工次数用完（接受现状）、需要人处理时 |
+| 批准 | 人工验收、返工次数用完（接受现状）、脚本提了问题但不用改、步骤中断但确认已经生效 |
 | 打回 + 原因 | 有可打回的步骤时 |
 | 继续 | 返工次数用完，再给一次机会，可以补充说明 |
-| 答复 + 内容 | Agent 提了问题 |
+| 答复 + 内容 | Agent 或脚本提了问题 |
 | 重试 | 步骤中断，确认可以重跑 |
 | 终止 | 都可以 |
 
@@ -89,7 +89,7 @@
 | `flowmap watch [运行]` | 在终端里一直看着，走完自动退出 |
 | `flowmap status [运行]` | 看一眼[进度图](/guide/progress)。`--full` 列出每一步的结论和验收。不写运行时列出全部 |
 | `flowmap view <运行>` | 在 `http://127.0.0.1:8790/` 实时看，`--port` 换端口 |
-| `flowmap report <运行>` | 验收单，Markdown 格式 |
+| `flowmap report <运行>` | 验收单，Markdown 格式：每条标准谁验的、凭什么，还没解决的事，时间花在哪 |
 
 ## 停、续、重来
 

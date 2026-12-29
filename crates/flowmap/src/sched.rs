@@ -58,11 +58,29 @@ pub fn skip_dead(g: &Graph, st: &mut State) {
 }
 
 pub fn ready(g: &Graph, st: &State) -> Vec<String> {
+    // 有检查没通过、先记着的时候，后面只放同样写了 `gather` 的检查过去
+    let held = st.nodes.iter().filter(|(_, n)| n.held.is_some());
+    let shut: HashSet<String> = held.flat_map(|(k, _)| g.descendants(k)).collect();
     g.nodes
-        .keys()
-        .filter(|k| st.nodes[*k].status == Status::Pending && join(g, st, k) == Some(true))
-        .cloned()
+        .iter()
+        .filter(|(k, n)| {
+            st.nodes[*k].status == Status::Pending
+                && join(g, st, k) == Some(true)
+                && (n.gather || !shut.contains(*k))
+        })
+        .map(|(k, _)| k.clone())
         .collect()
+}
+
+/// 有记着的问题，而且能接着查的都查完了：该一起打回了。
+pub fn due(g: &Graph, st: &State) -> bool {
+    let on = |k: &String| g.nodes[k].gather;
+    st.nodes.values().any(|n| n.held.is_some())
+        && !ready(g, st).iter().any(on)
+        && !st
+            .nodes
+            .iter()
+            .any(|(k, n)| on(k) && matches!(n.status, Status::Running | Status::Waiting))
 }
 
 pub fn pointer<'a>(doc: &'a Value, ptr: &str) -> Option<&'a Value> {
@@ -182,7 +200,7 @@ pub fn reset(g: &Graph, st: &mut State, keys: &HashSet<String>) {
 
 pub fn verdict(g: &Graph, st: &State) -> Status {
     let has = |s: Status| st.nodes.values().any(|n| n.status == s);
-    if has(Status::Running) || !ready(g, st).is_empty() {
+    if has(Status::Running) || !ready(g, st).is_empty() || due(g, st) {
         Status::Running
     } else if has(Status::Waiting) {
         Status::Waiting

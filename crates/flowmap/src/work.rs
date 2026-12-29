@@ -122,8 +122,10 @@ pub fn exec(
 }
 
 #[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Snap {
-    head: Option<String>,
+    /// 每个 git 仓库（相对工作目录，自己是仓库时为空串）→ 当时的提交
+    heads: IndexMap<String, String>,
     files: IndexMap<String, String>,
 }
 
@@ -153,47 +155,58 @@ fn stamp(p: &Path) -> String {
     }
 }
 
+/// `dir` 正好是一个 git 仓库的根时，用 git 记：快，而且不会把忽略的文件算进去。
+fn repo(dir: &Path) -> Option<(Option<String>, Vec<String>)> {
+    if !dir.join(".git").exists() {
+        return None;
+    }
+    let ls = git(
+        dir,
+        &["status", "--porcelain", "-z", "-uall", "--no-renames"],
+    )?;
+    let files = ls
+        .split('\0')
+        .filter_map(|x| x.get(3..))
+        .filter(|f| !f.starts_with(".flowmap/"))
+        .map(String::from)
+        .collect();
+    let head = git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).map(|h| h.trim().into());
+    Some((head, files))
+}
+
 pub fn snapshot(work: &Path) -> Snap {
     let real = work.canonicalize().unwrap_or(work.into());
-    if let Some(r) = git(work, &["rev-parse", "--show-toplevel", "HEAD"]) {
-        let mut l = r.lines();
-        if l.next()
-            .is_some_and(|t| Path::new(t).canonicalize().is_ok_and(|t| t == real))
-        {
-            let ls = git(
-                work,
-                &["status", "--porcelain", "-z", "-uall", "--no-renames"],
-            )
-            .unwrap_or_default();
-            let files = ls
-                .split('\0')
-                .filter_map(|x| x.get(3..))
-                .filter(|f| !f.starts_with(".flowmap/"))
-                .map(|f| (f.to_string(), stamp(&work.join(f))))
-                .collect();
-            return Snap {
-                head: l.next().map(String::from),
-                files,
-            };
-        }
-    }
-    let (mut files, mut dirs) = (IndexMap::new(), vec![real.clone()]);
+    let (mut snap, mut dirs) = (Snap::default(), vec![real.clone()]);
     while let Some(d) = dirs.pop() {
+        let rel = |p: &Path| {
+            p.strip_prefix(&real)
+                .map(|r| r.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        // 工作目录里可以套着仓库，比如 repos/<仓>
+        if let Some((head, files)) = repo(&d) {
+            snap.heads.extend(head.map(|h| (rel(&d), h)));
+            snap.files.extend(files.into_iter().map(|f| {
+                let p = d.join(f);
+                (rel(&p), stamp(&p))
+            }));
+            continue;
+        }
         for e in fs::read_dir(d).into_iter().flatten().flatten() {
             let (p, name) = (e.path(), e.file_name());
             if e.file_type().is_ok_and(|t| t.is_dir()) {
                 if !SKIP.contains(&name.to_string_lossy().as_ref()) {
                     dirs.push(p);
                 }
-            } else if let Ok(r) = p.strip_prefix(&real) {
-                files.insert(r.to_string_lossy().into_owned(), stamp(&p));
+            } else {
+                snap.files.insert(rel(&p), stamp(&p));
             }
         }
-        if files.len() > 50_000 {
+        if snap.files.len() > 50_000 {
             return Snap::default();
         }
     }
-    Snap { head: None, files }
+    snap
 }
 
 pub fn changed(work: &Path, old: &Snap) -> BTreeSet<String> {
@@ -205,11 +218,19 @@ pub fn changed(work: &Path, old: &Snap) -> BTreeSet<String> {
         .filter(|f| old.files.get(*f) != new.files.get(*f))
         .cloned()
         .collect();
-    if let (Some(a), Some(b)) = (&old.head, &new.head) {
-        if a != b {
+    // 新冒出来的仓库里，已提交的文件 git 不会列出来，记它本身
+    let born = new.heads.keys().filter(|k| !old.heads.contains_key(*k));
+    out.extend(born.map(|at| Path::new(at).join(".git").to_string_lossy().into_owned()));
+    for (at, a) in &old.heads {
+        if let Some(b) = new.heads.get(at).filter(|b| *b != a) {
             // 提交会让文件从"未提交"里消失，按提交里的真实改动算
-            let d = git(work, &["diff", "--name-only", "-z", a, b]).unwrap_or_default();
-            out.extend(d.split('\0').filter(|f| !f.is_empty()).map(String::from));
+            let dir = work.join(at);
+            let d = git(&dir, &["diff", "--name-only", "-z", a, b]).unwrap_or_default();
+            out.extend(
+                d.split('\0')
+                    .filter(|f| !f.is_empty())
+                    .map(|f| Path::new(at).join(f).to_string_lossy().into_owned()),
+            );
         }
     }
     out

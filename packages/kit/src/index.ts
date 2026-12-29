@@ -32,6 +32,8 @@ interface Common {
   rejectTo?: string[]
   /** 这一步最多被打回几次，超过就问人 */
   maxReworks?: number
+  /** 没通过时先记着，等后面同样写了 gather 的检查都查完，问题合成一次打回。要和 rejectTo 一起写 */
+  gather?: boolean
   outputs?: Output[]
   /** 按清单逐项展开，如 `plan#/pages` 或 `inputs#/repos` */
   forEach?: { items: string, parallel?: number }

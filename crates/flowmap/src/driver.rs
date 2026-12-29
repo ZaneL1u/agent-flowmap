@@ -2,8 +2,8 @@
 
 use crate::brief::write_brief;
 use crate::engine::{
-    Done, apply, begin, bin, ctx_of, fail_node, hold, input_var, interrupt, item_value, result,
-    run_checks, secret, top_up,
+    Done, apply, begin, bin, ctx_of, fail_node, flush, hold, input_var, interrupt, item_value,
+    result, run_checks, secret, top_up,
 };
 use crate::error::{Error, Result, refuse};
 use crate::sched;
@@ -172,6 +172,10 @@ impl Driver<'_> {
             let mut jobs = vec![];
             loop {
                 sched::skip_dead(run.g(), st);
+                if sched::due(run.g(), st) {
+                    flush(run, st)?;
+                    continue;
+                }
                 let todo = sched::ready(run.g(), st);
                 if todo.is_empty() {
                     break;
@@ -322,6 +326,14 @@ impl Driver<'_> {
                 .flatten()
                 .map(|(k, v)| (input_var(k), text(v))),
         );
+        let slot = st.nodes.get(&t.node);
+        let slot = match &t.item {
+            Some(i) => slot.and_then(|n| n.items.as_ref()?.get(i)),
+            None => slot,
+        };
+        if let Some(a) = slot.and_then(|s| s.answer.clone()) {
+            e.insert("FLOWMAP_ANSWER".into(), a);
+        }
         if let Some(i) = &t.item {
             e.extend([
                 ("FLOWMAP_ITEM_KEY".into(), i.clone()),
@@ -436,6 +448,13 @@ impl Driver<'_> {
             }
             r.summary = s("summary").unwrap_or(r.summary);
             r.target = s("target");
+            r.left = o
+                .get("warnings")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(text)
+                .collect();
             r.routes = match o.get("routes").or(o.get("route")) {
                 Some(Value::Array(a)) => a.iter().map(text).collect(),
                 Some(Value::Null) | None => vec![],

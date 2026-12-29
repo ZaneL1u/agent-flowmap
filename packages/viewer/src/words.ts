@@ -28,6 +28,7 @@ export const EVENT: Record<string, string> = {
   'node.ok': '完成',
   'node.failed': '失败',
   'node.rework': '被打回',
+  'node.held': '没通过，先记着',
   'submit.rejected': '交卷被拒',
   'human.waiting': '等人',
   'human.decided': '人已决定',

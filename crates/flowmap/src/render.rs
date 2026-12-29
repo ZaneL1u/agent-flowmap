@@ -1,11 +1,13 @@
 //! 把流程图或一次运行画出来：单文件网页（离线可开）、mermaid、终端、验收单。
 
 use crate::brief::who;
-use crate::engine::{ctx_of, graph_name};
+use crate::engine::{ctx_of, graph_name, leftover};
 use crate::error::Result;
+use crate::progress::{at, lasted, sign};
 use crate::spec::{Edge, Graph, Node};
-use crate::store::{Run, Status};
+use crate::store::{Run, State, Status};
 use crate::tpl::known;
+use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -62,11 +64,15 @@ pub fn from_map(g: &Graph) -> Value {
 pub fn from_run(run: &Run) -> Result<Value> {
     let mut d = from_map(run.g());
     let st = run.state()?;
+    let mut nodes = json!(st.nodes);
+    for (k, _) in st.nodes.iter().filter(|(_, n)| n.held.is_some()) {
+        nodes[k]["status"] = json!(Status::Failed);
+    }
     let mut ev = run.events();
     ev.retain(|e| e["event"] != "task.issued");
     d["id"] = json!(run.id());
     d["run"] = json!({
-        "status": st.status, "nodes": st.nodes, "edges": st.edges, "waits": st.waits, "artifacts": st.artifacts, "accept": st.accept,
+        "status": st.status, "nodes": nodes, "edges": st.edges, "waits": st.waits, "artifacts": st.artifacts, "accept": st.accept,
         "workspace": run.work(), "events": ev[ev.len().saturating_sub(400)..],
     });
     Ok(d)
@@ -146,14 +152,7 @@ pub fn terminal(run: &Run) -> Result<String> {
             Some(e) if s.status == Status::Ok => e,
             _ => s.status,
         };
-        let mark = match status {
-            Status::Ok => "✓",
-            Status::Failed => "✗",
-            Status::Running => "▶",
-            Status::Waiting => "⏸",
-            Status::Skipped => "–",
-            _ => "·",
-        };
+        let mark = sign(&st, k, status);
         let mut x = format!(
             "{}{mark} {} [{}]",
             "  ".repeat(k.matches('/').count()),
@@ -191,6 +190,77 @@ pub fn terminal(run: &Run) -> Result<String> {
         )
     }));
     Ok(l.join("\n"))
+}
+
+/// 几段时间合起来有多长，重叠的只算一次。
+fn total(mut v: Vec<(i64, i64)>) -> i64 {
+    v.sort_unstable();
+    let (mut sum, mut end) = (0, i64::MIN);
+    for (a, b) in v {
+        sum += (b - a.max(end)).max(0);
+        end = end.max(b);
+    }
+    sum
+}
+
+/// 时间花在哪了：等用户、Agent、脚本各多久，哪几步最慢。
+fn times(run: &Run, st: &State) -> Vec<String> {
+    let ev = run.events();
+    let when = |e: &Value| e["at"].as_str().and_then(at);
+    let (Some(from), Some(to)) = (at(&run.meta.created), ev.last().and_then(when)) else {
+        return vec![];
+    };
+    let mut wait: Vec<(i64, i64)> = vec![];
+    let mut open: Vec<(&Value, &Value, i64)> = vec![];
+    for e in &ev {
+        let Some(t) = when(e) else { continue };
+        if e["event"] == "human.waiting" {
+            open.push((&e["node"], &e["item"], t));
+        } else if e["event"] == "human.decided" {
+            let at = open
+                .iter()
+                .position(|(n, i, _)| (*n, *i) == (&e["node"], &e["item"]));
+            wait.extend(at.map(|i| (open.remove(i).2, t)));
+        }
+    }
+    let (mut agent, mut other) = (vec![], vec![]);
+    let mut each: IndexMap<&str, i64> = IndexMap::new();
+    for t in st.tasks.values() {
+        let Some(end) = t.ended else { continue };
+        #[expect(clippy::cast_possible_truncation, reason = "秒数远小于 i64 上限")]
+        let s = (t.issued.round() as i64, end.round() as i64);
+        *each.entry(&t.node).or_default() += s.1 - s.0;
+        if t.kind == "agent" {
+            agent.push(s);
+        } else {
+            other.push(s);
+        }
+    }
+    let part = |name: &str, v| match total(v) {
+        0 => None,
+        s => Some(format!("{name} {}", lasted(s))),
+    };
+    let mut all = vec![format!("从开始到最后一步 {}", lasted(to - from))];
+    all.extend(part("等用户", wait));
+    all.extend(part("Agent 做事", agent));
+    all.extend(part("脚本和请求", other));
+    let mut l = vec![
+        String::new(),
+        "## 时间".into(),
+        String::new(),
+        format!("{}。同时进行的会重叠。", all.join("，")),
+    ];
+    let mut slow: Vec<_> = each.into_iter().filter(|(_, s)| *s >= 10).collect();
+    slow.sort_by_key(|(_, s)| -s);
+    if slow.len() > 1 {
+        let v: Vec<String> = slow
+            .iter()
+            .take(5)
+            .map(|(k, s)| format!("{} {}", run.g().nodes[*k].name, lasted(*s)))
+            .collect();
+        l.extend([String::new(), format!("最慢的几步：{}。", v.join("、"))]);
+    }
+    l
 }
 
 /// 验收单：每个环节、每一步的标准，谁验的，凭什么。
@@ -271,6 +341,15 @@ pub fn report(run: &Run) -> Result<String> {
     if !re.is_empty() {
         l.extend([String::new(), format!("返工：{}。", re.join("、"))]);
     }
+    let left = leftover(g, &st, None);
+    if !left.is_empty() {
+        l.extend([String::new(), "## 还没解决的".into(), String::new()]);
+        l.extend(
+            left.iter()
+                .map(|(n, t)| format!("- {n}：{}", one_line(t, 600))),
+        );
+    }
+    l.extend(times(run, &st));
     let own = st
         .accept
         .values()
