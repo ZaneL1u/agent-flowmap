@@ -1,6 +1,6 @@
 //! 和工作目录打交道：起进程、快照、核对产物和改动范围。
 
-use crate::error::Result;
+use crate::error::{Result, refuse};
 use crate::schema;
 use crate::spec::{Node, Output};
 use crate::store::{Artifact, Run, State};
@@ -92,7 +92,11 @@ pub fn exec(
     } else {
         Stdio::null()
     });
-    let mut p = detach(&mut c).spawn()?;
+    let mut p = match detach(&mut c).spawn() {
+        Ok(p) => p,
+        // 系统只说 No such file，不说是哪个。Alpine 默认就没有 bash
+        Err(e) => return refuse(format!("启动不了命令 {}：{e}", argv[0])),
+    };
     if let (Some(text), Some(mut pipe)) = (stdin, p.stdin.take()) {
         let text = text.to_string();
         std::thread::spawn(move || pipe.write_all(text.as_bytes()));

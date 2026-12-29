@@ -92,6 +92,20 @@ fn routes_and_skip() {
     assert_eq!(got, ["ok", "skipped", "ok", "ok"]);
 }
 
+/// 系统的报错只有 No such file，看不出缺的是命令。
+#[test]
+fn a_command_that_cannot_start_is_named() {
+    let t = T::new();
+    let n = json!({"id": "a", "type": "script", "run": ["no-such-command", "x"]});
+    let r = t.go(json!([n]), json!([])).next();
+    assert_eq!(r.status, "failed", "{}", r.text);
+    assert!(
+        r.text.contains("启动不了命令 no-such-command"),
+        "{}",
+        r.text
+    );
+}
+
 #[test]
 fn script_failure_retries_then_stops() {
     let t = T::new();
