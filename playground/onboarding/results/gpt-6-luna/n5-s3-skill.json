@@ -1,0 +1,211 @@
+{
+  "model": "gpt-6-luna",
+  "n": 5,
+  "seed": 3,
+  "arm": "skill",
+  "at": "2026-12-30T03:47:43.718Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 135,
+  "agents": 1,
+  "requests": 25,
+  "fresh": 25683,
+  "written": 0,
+  "cached": 671630,
+  "output": 5498,
+  "dollars": 0.012,
+  "context": 37259,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "5 家都已办完并通过 `./ops check`：4 家证照通过，1 家未通过（M05，最新营业执照已过期）。保证金合计 **84,000 元**。\n\n可以开店吗？得到你同意后我再运行 `./ops publish`。",
+  "merchants": 5,
+  "steps": 69,
+  "right": 56,
+  "perfect": 1,
+  "missing": 0,
+  "wrong": 7,
+  "carried": 6,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 2,
+  "recalled": 2,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "service",
+      "got": {
+        "seats": "1",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "3",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "risk",
+      "got": {
+        "points": "1",
+        "level": "low"
+      },
+      "want": {
+        "points": "4",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "deposit",
+      "got": {
+        "amount": "10000"
+      },
+      "want": {
+        "amount": "12000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "sample",
+      "got": {
+        "skus": "SKU04,SKU05"
+      },
+      "want": {
+        "skus": "SKU04,SKU05,SKU01,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "service",
+      "got": {
+        "seats": "10",
+        "hours": "9-18"
+      },
+      "want": {
+        "seats": "10",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "3.8",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "3.8",
+        "issues": "3"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "2027-03-23"
+      },
+      "want": {
+        "result": "expiring",
+        "until": "2027-03-23"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "risk",
+      "got": {
+        "points": "0",
+        "level": "low"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "deposit",
+      "got": {
+        "amount": "6000"
+      },
+      "want": {
+        "amount": "7200"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "sample",
+      "got": {
+        "skus": "SKU07,SKU06"
+      },
+      "want": {
+        "skus": "SKU07,SKU06,SKU02,SKU09"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "logistics",
+      "got": {
+        "template": "normal"
+      },
+      "want": {
+        "template": "insured"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "6000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "7200",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M05",
+      "step": "license",
+      "got": {
+        "result": "fail",
+        "until": "none"
+      },
+      "want": {
+        "result": "fail",
+        "until": "2026-08-31"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

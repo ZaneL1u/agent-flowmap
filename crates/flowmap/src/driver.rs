@@ -3,7 +3,7 @@
 use crate::brief::write_brief;
 use crate::engine::{
     Done, apply, begin, bin, ctx_of, fail_node, flush, hold, input_var, interrupt, item_value,
-    result, run_checks, secret, top_up,
+    pick_up, result, run_checks, secret, top_up,
 };
 use crate::error::{Error, Result, refuse};
 use crate::sched;
@@ -142,7 +142,7 @@ impl Driver<'_> {
                 interrupt(self.run, st, &tid);
                 st.event("task.interrupted", json!({"task": tid}));
                 let node = &self.run.g().nodes[&key];
-                if (ran || node.kind == "http") && once(node) {
+                if (ran || node.kind == "http") && node.single() {
                     let why = format!(
                         "{} 执行到一半被中断，不确定有没有生效；它不能重复执行，请人确认",
                         node.name
@@ -178,6 +178,9 @@ impl Driver<'_> {
                 }
                 let todo = sched::ready(run.g(), st);
                 if todo.is_empty() {
+                    if pick_up(run, st) {
+                        continue;
+                    }
                     break;
                 }
                 for k in &todo {
@@ -590,22 +593,4 @@ impl Driver<'_> {
             format!("Agent 结束了但没有交卷（{how}）。{}", tail(&log, 400)),
         )))
     }
-}
-
-/// 不能重复执行的步骤：写了 `once` 的，以及会改东西的 HTTP 请求。
-fn once(n: &Node) -> bool {
-    let get = n
-        .request
-        .as_ref()
-        .and_then(|r| r.get("method"))
-        .and_then(Value::as_str)
-        .unwrap_or(
-            if n.request.as_ref().is_some_and(|r| r.get("body").is_some()) {
-                "POST"
-            } else {
-                "GET"
-            },
-        );
-    n.once
-        .unwrap_or(n.kind == "http" && !get.eq_ignore_ascii_case("GET"))
 }

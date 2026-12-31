@@ -1,0 +1,94 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "answered": [
+    "deepseek-flash"
+  ],
+  "seed": 2,
+  "arm": "flow",
+  "at": "2026-12-29T17:50:13.584Z",
+  "seconds": 160,
+  "modelSeconds": 941,
+  "requests": 575,
+  "limited": 0,
+  "failed": 0,
+  "input": 4000923,
+  "cached": 3468544,
+  "output": 270852,
+  "subagents": 0,
+  "note": "停下来等批准",
+  "errors": [],
+  "nodes": [
+    {
+      "id": "list",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "handle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "review",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "compare",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "settle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "summary",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "ok",
+      "status": "waiting",
+      "reworks": 0
+    },
+    {
+      "id": "pay",
+      "status": "pending",
+      "reworks": 0
+    },
+    {
+      "id": "$check",
+      "status": "pending",
+      "reworks": 0
+    }
+  ],
+  "retries": 0,
+  "n": 40,
+  "right": 39,
+  "written": 40,
+  "missing": 0,
+  "fields": 0,
+  "fake": 0,
+  "reviewed": 40,
+  "reviewRight": 38,
+  "open": 2,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T002004",
+      "written": true,
+      "wrong": [],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": true,
+      "open": false
+    }
+  ]
+}

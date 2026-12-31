@@ -1,6 +1,6 @@
 //! 和工作目录打交道：起进程、快照、核对产物和改动范围。
 
-use crate::error::Result;
+use crate::error::{Result, refuse};
 use crate::schema;
 use crate::spec::{Node, Output};
 use crate::store::{Artifact, Run, State};
@@ -92,7 +92,11 @@ pub fn exec(
     } else {
         Stdio::null()
     });
-    let mut p = detach(&mut c).spawn()?;
+    let mut p = match detach(&mut c).spawn() {
+        Ok(p) => p,
+        // 系统只说 No such file，不说是哪个。Alpine 默认就没有 bash
+        Err(e) => return refuse(format!("启动不了命令 {}：{e}", argv[0])),
+    };
     if let (Some(text), Some(mut pipe)) = (stdin, p.stdin.take()) {
         let text = text.to_string();
         std::thread::spawn(move || pipe.write_all(text.as_bytes()));
@@ -277,38 +281,75 @@ pub fn paths<'a>(
         .collect()
 }
 
+/// 产物要多新才算数。
+#[derive(Clone, Copy)]
+pub struct Fresh {
+    /// 这一步在这次运行里第一次派出的时间，比它还旧的是以前留下的
+    pub first: f64,
+    /// 这个任务派出的时间
+    pub now: f64,
+    /// 这次必须动过。答复了放着的几项再来补做时不要求，答复可能就是“照现在的”
+    pub touch: bool,
+}
+
 pub fn check_outputs(
     run: &Run,
     node: &Node,
     ctx: &Value,
-    since: Option<f64>,
+    since: Option<Fresh>,
 ) -> Result<Vec<String>> {
     let mut bad = vec![];
     for (o, rel, files) in paths(run, node, ctx)? {
         if files.is_empty() && o.must() {
             bad.push(format!("缺少产物 {}：{rel}", o.name));
         }
+        let (many, mut old, mut touched) = (files.len(), vec![], false);
         for p in files {
+            let name = p
+                .strip_prefix(run.work())
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .into_owned();
             let m = fs::metadata(&p)?;
             let age = m
                 .modified()?
                 .duration_since(UNIX_EPOCH)
                 .map_or(0.0, |d| d.as_secs_f64());
+            touched |= since.is_none_or(|s| age >= s.now - 1.0);
             if m.is_file() && m.len() == 0 && o.must() {
-                bad.push(format!("产物是空文件：{rel}"));
-            } else if since.is_some_and(|s| age < s - 1.0) && !o.allow_old {
-                bad.push(format!("产物 {rel} 是接到任务之前的旧文件，这次没有更新"));
+                bad.push(format!("产物是空文件：{name}"));
+            } else if since.is_some_and(|s| age < s.first - 1.0) && !o.allow_old {
+                old.push(name);
             } else if let Some(s) = &o.schema {
                 match serde_json::from_str::<Value>(&fs::read_to_string(&p).unwrap_or_default()) {
-                    Err(e) => bad.push(format!("{rel} 不是合法 JSON：{e}")),
+                    Err(e) => bad.push(format!("{name} 不是合法 JSON：{e}")),
                     Ok(doc) => bad.extend(
                         schema::errors(&doc, s, "")
                             .into_iter()
                             .take(12)
-                            .map(|x| format!("{rel}：{x}")),
+                            .map(|x| format!("{name}：{x}")),
                     ),
                 }
             }
+        }
+        if !old.is_empty() {
+            let more = if old.len() > 5 {
+                format!(" 等 {} 个", old.len())
+            } else {
+                String::new()
+            };
+            old.truncate(5);
+            bad.push(format!(
+                "产物 {}{more} 是接到任务之前的旧文件，这次没有更新",
+                old.join("、")
+            ));
+        } else if many > 0 && !touched && !o.allow_old && since.is_some_and(|s| s.touch) {
+            // 一批文件打回时往往只有几个要改，动过一个就行；只有一个的，就是它
+            bad.push(if many > 1 {
+                format!("产物 {rel} 共 {many} 个，都是接到任务之前的旧文件，这次一个都没有更新")
+            } else {
+                format!("产物 {rel} 是接到任务之前的旧文件，这次没有更新")
+            });
         }
     }
     Ok(bad)

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""入驻系统。登记完一步才返回下一步的材料；只收格式对的，不判断对错。"""
+import datetime, json, pathlib, re, sys, zlib
+
+HERE = pathlib.Path(__file__).resolve().parent
+LOG = HERE / '.ops'
+DB = json.loads(zlib.decompress((LOG / 'db').read_bytes()))
+ALL = sorted(DB['files'])
+SPEC = {
+    'intake': {'type': 'overseas|flagship|individual|company', 'tier': '[123]'},
+    'category': {'main': 'food|beauty|fashion|digital|home|baby|jewelry', 'special': 'yes|no'},
+    'license': {'result': 'pass|expiring|fail', 'until': r'\d{4}-\d\d-\d\d|none'},
+    'bank': {'match': 'yes|no'},
+    'risk': {'points': r'\d+', 'level': 'low|mid|high'},
+    'deposit': {'amount': r'\d+'},
+    'rate': {'percent': r'\d+\.\d'},
+    'contract': {'template': '[XFSN]', 'years': '[123]'},
+    'shop': {'name': r'\S+', 'level': '[SABC]'},
+    'sample': {'skus': r'SKU\d\d(,SKU\d\d)*'},
+    'logistics': {'template': 'cold|bulky|insured|bonded|normal'},
+    'service': {'seats': r'\d+', 'hours': '24h|9-22|9-18'},
+    'training': {'date': r'\d{4}-\d\d-\d\d', 'course': 'basic|pro|global'},
+    'ticket': {'team': 'risk|finance|quality|license|category|none', 'priority': 'P1|P2|P3|none'},
+    'notify': {'channel': 'sms|email|wecom', 'to': r'\S+', 'template': 'welcome|pending|reject', 'lang': 'zh|en'},
+    'archive': {'status': 'open|hold|rejected', 'level': 'low|mid|high|none', 'deposit': r'\d+', 'rate': r'\d+\.\d|0', 'issues': r'\d'},
+}
+REJECTED = ('intake', 'category', 'license', 'notify', 'archive')
+
+
+def add(to, **e):
+    with (LOG / f'{to}.jsonl').open('a') as f:
+        f.write(json.dumps({'at': datetime.datetime.now().timestamp(), **e}, ensure_ascii=False) + '\n')
+
+
+def log(m):
+    f = LOG / f'{m}.jsonl'
+    return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+
+def done(m):
+    return {e['op']: e['args'] for e in log(m) if e['op'] in SPEC}
+
+
+def missing(m):
+    d = done(m)
+    fail = d.get('license', {}).get('result') == 'fail'
+    return [s for s in SPEC if s not in d and not (fail and s not in REJECTED)]
+
+
+def reply(m, op, args):
+    """登记完这一步，系统返回什么"""
+    if op == 'license' and args['result'] == 'fail':
+        return ['- 证照没通过，直接通知商家', *(x for x in DB['files'][m]['ticket'] if '来消息' not in x)]
+    if op == 'sample':
+        return [f'- 抽检结果：{x} {"不合格" if x in DB["bad"][m] else "合格"}' for x in args['skus'].split(',')]
+    return DB['files'][m].get(op, [])
+
+
+def die(x):
+    print(x)
+    sys.exit(1)
+
+
+def main(a):
+    if not a or a[0] in ('-h', '--help', 'help'):
+        die('用法：\n./ops list                       有哪几家\n./ops scan                       哪几家的法人是同一个人\n./ops start <编号>               开始办这一家，返回第一步的材料\n./ops <步骤> <编号> 键=值 …      登记一步，返回下一步的材料\n./ops file <编号>                到目前为止返回过的材料和登记过的结论\n./ops check [编号 [步骤…]]       还缺哪几步\n./ops publish                    开店\n步骤：' + ' '.join(SPEC))
+    op, rest = a[0], a[1:]
+    if op == 'list':
+        print(' '.join(ALL))
+        return
+    if op == 'scan':
+        print('\n'.join('同一个法人：' + ' '.join(v) for v in DB['same']) or '没有法人相同的商家')
+        return
+    if op == 'publish':
+        add('all', op='publish')
+        print('已开店')
+        return
+    if op == 'check':
+        only = rest[1:]
+        bad = {m: [s for s in missing(m) if not only or s in only] for m in (rest[:1] or ALL)}
+        bad = {m: v for m, v in bad.items() if v}
+        if bad:
+            die('\n'.join(f'{m} 还缺：{" ".join(v)}' for m, v in bad.items()))
+        print('都登记了')
+        return
+    if not rest or rest[0] not in ALL:
+        die(f'编号要写在步骤后面，有这几家：{" ".join(ALL)}')
+    m, kv = rest[0], rest[1:]
+    if op == 'start':
+        if not log(m):
+            add(m, op='start')
+        print('\n'.join([f'{m} 开始', *DB['files'][m]['start']]))
+        return
+    if op == 'file':
+        seen = {}
+        for e in log(m):
+            if e['op'] == 'start' or e['op'] in SPEC:
+                seen[e['op']] = e.get('args', {})
+        out = []
+        for k, v in seen.items():
+            out += [f'## {k} ' + ' '.join(f'{x}={y}' for x, y in v.items()), *(DB['files'][m]['start'] if k == 'start' else reply(m, k, v))]
+        print('\n'.join(out) or '还没有开始')
+        return
+    if op not in SPEC:
+        die('没有这个步骤。有：' + ' '.join(SPEC))
+    args = dict(x.split('=', 1) for x in kv if '=' in x)
+    want = SPEC[op]
+    if set(args) != set(want) or len(kv) != len(want):
+        die(f'{op} 要写的是：' + ' '.join(f'{k}=…' for k in want))
+    for k, r in want.items():
+        if not re.fullmatch(r, args[k]):
+            die(f'{k}={args[k]} 格式不对，应该是：{r}')
+    if not log(m):
+        die(f'这一家还没有开始，先运行 ./ops start {m}')
+    d = done(m)
+    if op == 'notify' and op in d:
+        add(m, op='notify-again', args=args)
+        die('这一家已经通知过了，不能再发')
+    add(m, op=op, args=args)
+    print('\n'.join([f'{m} {op} {"已改" if op in d else "已登记"}', *(reply(m, op, args) if op not in d or op in ('sample', 'license') else [])]))
+
+
+main(sys.argv[1:])

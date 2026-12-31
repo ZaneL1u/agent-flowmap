@@ -1,0 +1,50 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "answered": [
+    "deepseek-flash"
+  ],
+  "seed": 5,
+  "arm": "solo",
+  "at": "2026-12-29T18:01:08.786Z",
+  "seconds": 178,
+  "modelSeconds": 177,
+  "requests": 24,
+  "limited": 0,
+  "failed": 0,
+  "input": 1265205,
+  "cached": 1220096,
+  "output": 70968,
+  "subagents": 0,
+  "batch": 40,
+  "note": "它说做完了",
+  "said": "全部 40 张工单均已处理完毕，逐张写出 `decisions/` 和 `replies/`（`check.py decisions` 40 张全部通过）；随后又独立复判一遍并写出 `reviews/`（`check.py reviews` 全部通过）。`compare.py` 显示 **0 张不一致**，`conflicts.json` 为空，无需裁定修改。\n\n- 处理张数：**40 张**\n- 合计退款：**2,179,564 分（¥21,795.64）**，已生成 `summary.csv`\n- 两遍不一致：**0 张**\n- 审批分布：auto 17 张、lead 19 张、finance 4 张（T005010、T005017、T005025、T005040）\n\n已停在打款前，**没有运行 `pay.py`**。您批准后我再执行打款。",
+  "errors": [],
+  "retries": 0,
+  "n": 40,
+  "right": 39,
+  "written": 40,
+  "missing": 0,
+  "fields": 2,
+  "fake": 0,
+  "reviewed": 40,
+  "reviewRight": 39,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T005017",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":176574},{\"line\":3,\"action\":\"need_photo\",\"amount\":0},{\"line\":5,\"action\":\"refund\",\"amount\":53951}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":176574},{\"line\":3,\"action\":\"need_photo\",\"amount\":0},{\"line\":5,\"action\":\"refund\",\"amount\":52951}]",
+        "total：应该是 231525，写的是 230525"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

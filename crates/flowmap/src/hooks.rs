@@ -255,7 +255,7 @@ fn stop(d: &Value, i: &In) -> Result<Value> {
     for r in i.bound() {
         let st = r.state()?;
         let todo = st.tasks.values().any(|t| t.open && t.kind == "agent");
-        if r.meta.agent_cmd.is_some() || (!st.waits.is_empty() && !todo) {
+        if r.meta.agent_cmd.is_some() || (sched::asking(&st) && !todo) {
             continue;
         }
         // 同一处进度最多拦几次：真做不下去时要放它停下来，不能死循环

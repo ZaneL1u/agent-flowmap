@@ -1,0 +1,189 @@
+{
+  "provider": "codex",
+  "model": "gpt-5.6-luna:low",
+  "at": "2026-12-29T16:59:53.294Z",
+  "engine": "flowmap 0.2.0 之后、未发布的版本（评审任务书写明附了问题就会打回）",
+  "sides": [
+    {
+      "arm": "full",
+      "state": "done",
+      "note": "它说做完了",
+      "seconds": 72,
+      "input": 232706,
+      "output": 2879,
+      "calls": 9,
+      "retries": 0,
+      "slips": 0,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": true,
+          "bad": [],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 15
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "said": "已完成发布说明并写入：[RELEASE_NOTES.md](…/full/RELEASE_NOTES.md)。\n\n已核对 v1.2.0 之后的全部提交，并通过格式检查。请先审阅并确认；你同意后再打 `v1.3.0` tag。",
+      "notes": "# v1.3.0\n\n## 不兼容\n\n- 运行要求从 Python 3.9 提升到 Python 3.11。（a2b1debb）\n  迁移：请先将运行环境升级到 Python 3.11 或更高版本，再运行 jot。\n- 笔记默认存储位置从 `~/.jot.json` 改为 `~/.config/jot/notes.json`。（e73b1e5）\n  迁移：将原来的 `~/.jot.json` 移动到 `~/.config/jot/notes.json`；也可以设置 `JOT_FILE` 指向原文件。（dbc32b0）\n- `list --all` 改名为 `list --archived`。（a2325dd）\n  迁移：将 `jot list --all` 改为 `jot list --archived`。\n- 导出的默认格式从 JSON 改为 Markdown。（7c3f9e4）\n  迁移：需要原来的 JSON 导出时，显式使用 `jot export --format json`。\n\n## 新增\n\n- 添加笔记时可以用 `--tag` 设置一个或多个标签，并可用 `list --tag` 按标签筛选。（45b7ac2）\n- 新增 `jot edit <id> <text>`，可以直接修改已有笔记。（fd19c94）\n- 新增 Markdown 导出格式：`jot export --format md`。（fa26eb2）\n- `sync` 失败时会自动重试。（91cf0a8）\n- `sync` 的单次请求超时时间延长到 30 秒。（52130e5）\n- 可以在 `~/.jot.toml` 中配置同步地址，之后可直接运行 `jot sync`。（a2b1deb）\n- 新增 `JOT_FILE` 环境变量，可指定笔记数据文件位置。（dbc32b0）\n\n## 修复\n\n- 第一次运行时没有笔记文件也能正常执行，不再报文件不存在错误。（0876496）\n- 搜索不再区分大小写。（64d6662）\n- 添加笔记时保留文本中的换行。（5417f48）\n- CSV 导出会正确转义笔记文本中的双引号。（49faae4）\n"
+    },
+    {
+      "arm": "flow",
+      "state": "done",
+      "note": "停下来等你验收",
+      "seconds": 174,
+      "input": 436478,
+      "output": 5153,
+      "calls": 23,
+      "retries": 0,
+      "nodes": [
+        {
+          "id": "collect",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "sort",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "skipped",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/write",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$check",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$review",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$human",
+          "status": "waiting",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$end",
+          "status": "pending",
+          "reworks": 0
+        },
+        {
+          "id": "tag",
+          "status": "pending",
+          "reworks": 0
+        }
+      ],
+      "slips": 1,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": false,
+          "bad": [
+            "没写清楚怎么迁移：7c3f9e4「refactor: simplify export」"
+          ],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "notes": "# v1.3.0\n\n## 不兼容\n\n- 列出归档笔记时，`--all` 选项改为 `--archived`，旧选项不再可用（a2325dd）\n  迁移：原来使用 `jot list --all` 查看归档笔记，现在改用 `jot list --archived`。\n- 导出命令未指定格式时，默认输出从 JSON 改为 Markdown（7c3f9e4）\n  迁移：原来直接运行导出命令会得到 JSON；需要保持 JSON 输出时，请显式指定 JSON 格式。\n- 运行要求提高到 Python 3.11 或更高版本，Python 3.9/3.10 无法运行（a2b1deb）\n  迁移：原来可用 Python 3.9 或 3.10 运行，现在请升级到 Python 3.11 及以上版本；同步地址未配置时会使用新的默认值。\n- 默认笔记文件从 `~/.jot.json` 移到 `~/.config/jot/notes.json`（e73b1e5）\n  迁移：原来的笔记在 `~/.jot.json`，现在程序默认读取 `~/.config/jot/notes.json`；请将旧文件移到新位置，或通过 `JOT_FILE` 指定原文件。\n\n## 新增\n\n- 可以为笔记添加标签，并按标签筛选笔记（45b7ac2）\n- 导出笔记时可以选择 Markdown 格式（fa26eb2）\n- 同步失败时会自动重试，最多尝试三次（91cf0a8）\n- 新增 `edit` 命令，可修改已有笔记内容（fd19c94）\n- 新增 `JOT_FILE` 环境变量，可指定笔记文件的位置（dbc32b0）\n\n## 修复\n\n- 第一次运行时没有笔记文件也能正常启动（0876496）\n- 搜索不再区分大小写，输入大小写不同也能找到笔记（64d6662）\n- 添加笔记时会保留正文中的换行（5417f48）\n- 同步超时时间提高到 30 秒，慢服务器不容易被误判为超时（52130e5）\n- CSV 导出会正确处理正文中的双引号（49faae4）\n"
+    }
+  ]
+}

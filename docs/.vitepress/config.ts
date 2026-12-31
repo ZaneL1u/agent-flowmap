@@ -57,6 +57,7 @@ const config = withMermaid({
           { text: '写好验收标准', link: '/guide/acceptance' },
           { text: '把一件事做成流程', link: '/guide/create' },
           { text: '管好很多条流程', link: '/guide/library' },
+          { text: '和普通技能比', link: '/guide/compare' },
         ],
       },
       {

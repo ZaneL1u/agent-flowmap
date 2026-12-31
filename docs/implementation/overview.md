@@ -12,8 +12,8 @@ flowchart TD
   disk -->|"flowmap next：现在做什么"| host("宿主 Agent"):::agent
   host -->|"起新的"| sub("子 Agent"):::agent
   sub -->|"flowmap submit：交卷"| judge["收卷核对"]:::check
-  host -->|"转述要决定的事"| user{{"你"}}:::human
-  user -->|"批准、打回"| judge
+  host -->|"问你要决定的事"| user{{"你"}}:::human
+  user -->|"你的回答，由 Agent 用 decide 记下"| judge
   judge -->|"合格才写入，再起推进进程"| disk
 ```
 
@@ -39,13 +39,13 @@ flowchart TD
 | 错了能改对 | 打回的原因写进下一轮任务书，连同历次提过的问题 |
 | 上游错了也退得回去 | 执行者带着证据把上游打回，不用将就着往下做 |
 | 中途换人不丢东西 | 没交卷就结束的子 Agent，由 hook 拦住；拦不住就重新派，并告诉接手的人之前卡在哪 |
-| 该停就停 | 人工节点没有任务可领，`next` 只会告诉它把问题转给用户 |
+| 该停就停 | 人工节点没有任务可领，`next` 只会告诉它去问用户，问到了再记下来 |
 
 Agent 这一侧要学的，只有一份[四十来行的技能说明](/guide/agents#技能说明全文)。这些设计是怎么照顾弱模型的，见[让能力弱的模型也走得稳](/implementation/agent-first)。
 
 ## 代码分布
 
-引擎是 `crates/flowmap`，约 8800 行 Rust（不含测试）：
+引擎是 `crates/flowmap`，约 9400 行 Rust（不含测试）：
 
 | 文件 | 职责 |
 |---|---|
@@ -71,7 +71,8 @@ Agent 这一侧要学的，只有一份[四十来行的技能说明](/guide/agen
 
 | 包 | 职责 |
 |---|---|
-| `packages/kit` | 流程的类型、`defineMap` / `chain`、脚本步骤助手、从 Friday / LoopForge 导入 |
+| `packages/kit` | 流程的类型、`defineMap` / `chain`、脚本步骤助手、从 Friday / LoopForge 导入。还没有发布到 npm，要用就克隆仓库 |
+| `packages/cli` | npm 包 `@agent-flowmap/cli`：按平台找到编译好的引擎，把自己换成它。[为什么这样分发](/implementation/decisions#用-npm-分发编译好的引擎) |
 | `packages/viewer` | 可视化页面，tsdown 打包后拼成一个 HTML，由 Rust 用 `include_str!` 嵌进可执行文件 |
 
 引擎读 YAML 和 JSON。TypeScript 只是生成 JSON 的一种写法，不用它也完全可以。

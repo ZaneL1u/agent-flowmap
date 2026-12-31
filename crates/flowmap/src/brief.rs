@@ -332,6 +332,24 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
             sec(&format!("这是返工（{}）", f.by), t);
         }
     }
+    let wait: Vec<String> = st
+        .waits
+        .values()
+        .filter(|w| w.kind == sched::ASIDE && w.node == *key && item.is_none())
+        .map(|w| {
+            let i = w.item.as_deref().unwrap_or("");
+            format!("- {i}：{}", one_line(&w.reason, 300))
+        })
+        .collect();
+    if !wait.is_empty() {
+        sec(
+            "先放在一边的几项",
+            format!(
+                "已经记下要问用户，这一轮不用管，也不用再提：\n\n{}",
+                wait.join("\n")
+            ),
+        );
+    }
     let mut stuck: Vec<String> = vec![];
     if t.dropped > 0 {
         stuck.push(
@@ -486,7 +504,7 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
     if node.verdict {
         l.push("- 没达到的写 `\"ok\": false`，evidence 写清怎么复现、怎么改。通过还是打回由引擎按你的逐条结论决定。".into());
         l.push(
-            "- 标准以外、但确实影响使用的问题：加 `--issues '[{\"title\": \"问题\", \"detail\": \"证据和怎么改\"}]'`。".into(),
+            "- 标准以外、但确实影响使用的问题：加 `--issues '[{\"title\": \"问题\", \"detail\": \"证据和怎么改\"}]'`。**附了就会打回重做**，哪怕标准都达到了，所以只写上一步改得了、这一轮非改不可的；其余的写进 --summary，不会丢。".into(),
         );
         if node.reject_to.iter().any(|t| g.nodes[t].for_each.is_some()) {
             l.push("- 只有某几项没达到时，在那条结论里加 `\"items\": [\"项的 key\"]`，其余项就不用重做。".into());
@@ -504,10 +522,20 @@ pub fn write_brief(run: &Run, st: &State, tid: &str) -> Result<String> {
             cmd(&["submit", &dir, tid, "--outcome", "rework", "--summary", "一句话原因"])
         ));
     }
+    if !node.verdict && item.is_none() {
+        l.push(
+            "- **只有其中几项拿不准**（材料自相矛盾、缺信息）：别停下，也不要替用户定。把其余的都做完，这几项先按最说得通的写，交卷时加 `--aside '[{\"item\": \"哪一项\", \"question\": \"哪里拿不准、有哪几种选法\"}]'`。其余的会接着往下走，这几项由引擎去问用户。只写在 --summary 里没有用，没人会去问。".into(),
+        );
+    }
     l.extend([
         "- 返回 REJECTED：按列出的问题改好，再交一次。".into(),
         format!(
-            "- 缺信息、必须问用户才能继续：`{} \"要问的问题\"`，不要自己猜。",
+            "- {}：`{} \"要问的问题\"`，不要自己猜。",
+            if item.is_none() && !node.verdict {
+                "整件事都缺信息、不问用户就没法往下做"
+            } else {
+                "缺信息、必须问用户才能继续"
+            },
             cmd(&["submit", &dir, tid, "--outcome", "human", "--summary"])
         ),
         "- 返回 ACCEPTED：立刻停下，最后只回复一行结论，不要复述过程。".into(),

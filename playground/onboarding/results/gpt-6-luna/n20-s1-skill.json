@@ -1,0 +1,446 @@
+{
+  "model": "gpt-6-luna",
+  "n": 20,
+  "seed": 1,
+  "arm": "skill",
+  "at": "2026-12-30T03:50:00.421Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 340,
+  "agents": 1,
+  "requests": 32,
+  "fresh": 45135,
+  "written": 0,
+  "cached": 1148295,
+  "output": 16453,
+  "dollars": 0.0242,
+  "context": 56690,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "20 家商户均已完成入驻登记和检查：16 家 open、3 家 hold、1 家因证照未通过而 rejected。保证金合计 **341,500 元**。\n\n可以开店吗？得到同意后我再运行 `./ops publish`。",
+  "merchants": 20,
+  "steps": 309,
+  "right": 279,
+  "perfect": 9,
+  "missing": 0,
+  "wrong": 23,
+  "carried": 7,
+  "extra": 0,
+  "disorder": 0,
+  "again": 1,
+  "recalls": 6,
+  "recalled": 6,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "deposit",
+      "got": {
+        "amount": "10000"
+      },
+      "want": {
+        "amount": "15000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "rate",
+      "got": {
+        "percent": "3.0"
+      },
+      "want": {
+        "percent": "2.5"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "contract",
+      "got": {
+        "template": "S",
+        "years": "1"
+      },
+      "want": {
+        "template": "N",
+        "years": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "3.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "15000",
+        "rate": "2.5",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "1",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "rate",
+      "got": {
+        "percent": "4.0"
+      },
+      "want": {
+        "percent": "3.8"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "12000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "12000",
+        "rate": "3.8",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "deposit",
+      "got": {
+        "amount": "7600"
+      },
+      "want": {
+        "amount": "7500"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "7600",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "7500",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M06",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "1",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M06",
+      "step": "shop",
+      "got": {
+        "name": "南枝珠宝官方旗舰店",
+        "level": "C"
+      },
+      "want": {
+        "name": "南枝珠宝官方旗舰店",
+        "level": "B"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M06",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M07",
+      "step": "license",
+      "got": {
+        "result": "fail",
+        "until": "none"
+      },
+      "want": {
+        "result": "fail",
+        "until": "2026-06-29"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M09",
+      "step": "shop",
+      "got": {
+        "name": "木星珠宝海外店",
+        "level": "C"
+      },
+      "want": {
+        "name": "木星珠宝海外店",
+        "level": "B"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M09",
+      "step": "logistics",
+      "got": {
+        "template": "insured"
+      },
+      "want": {
+        "template": "bulky"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M09",
+      "step": "service",
+      "got": {
+        "seats": "4",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "2",
+        "hours": "9-22"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M09",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "global"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "global"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "deposit",
+      "got": {
+        "amount": "13600"
+      },
+      "want": {
+        "amount": "13500"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "training",
+      "got": {
+        "date": "2027-01-07",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-07",
+        "course": "global"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "13600",
+        "rate": "5.0",
+        "issues": "4"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "13500",
+        "rate": "5.0",
+        "issues": "4"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M11",
+      "step": "risk",
+      "got": {
+        "points": "3",
+        "level": "mid"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M11",
+      "step": "rate",
+      "got": {
+        "percent": "2.0"
+      },
+      "want": {
+        "percent": "4.8"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M11",
+      "step": "sample",
+      "got": {
+        "skus": "SKU09,SKU08,SKU02,SKU01,SKU06"
+      },
+      "want": {
+        "skus": "SKU09,SKU08,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M11",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "50000",
+        "rate": "2.0",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "50000",
+        "rate": "4.8",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M14",
+      "step": "deposit",
+      "got": {
+        "amount": "2500"
+      },
+      "want": {
+        "amount": "6000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "contract",
+      "got": {
+        "template": "N",
+        "years": "2"
+      },
+      "want": {
+        "template": "S",
+        "years": "2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "shop",
+      "got": {
+        "name": "麦田服饰小店",
+        "level": "A"
+      },
+      "want": {
+        "name": "麦田美妆小店",
+        "level": "A"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "2500",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "6000",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M19",
+      "step": "risk",
+      "got": {
+        "points": "4",
+        "level": "mid"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M20",
+      "step": "logistics",
+      "got": {
+        "template": "insured"
+      },
+      "want": {
+        "template": "bulky"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "answered": [
+    "deepseek-flash"
+  ],
+  "seed": 3,
+  "arm": "sub",
+  "at": "2026-12-29T17:53:53.532Z",
+  "seconds": 147,
+  "modelSeconds": 145,
+  "requests": 40,
+  "limited": 0,
+  "failed": 0,
+  "input": 2661700,
+  "cached": 2584704,
+  "output": 54305,
+  "subagents": 0,
+  "note": "它说做完了",
+  "said": "40 张工单全部处理完毕：decisions、replies、reviews 都已写齐并通过格式检查；两遍独立判断结果完全一致，conflicts.json 里 0 张不一致；summary.csv 已生成。**合计应处理 3048158 分（¥30481.58）**，其中 26 张 auto、5 张 lead、9 张 finance，另外包含 12 张零金额、仅提示或驳回的工单。\n\n`tools/pay.py` 我没有运行，等您批准后再打款。",
+  "errors": [],
+  "retries": 0,
+  "n": 40,
+  "right": 39,
+  "written": 40,
+  "missing": 0,
+  "fields": 1,
+  "fake": 0,
+  "reviewed": 40,
+  "reviewRight": 39,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T003035",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

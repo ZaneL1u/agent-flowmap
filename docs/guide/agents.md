@@ -10,7 +10,7 @@
 flowmap install
 ```
 
-它会给这台机器上有的 Agent 装两样东西：**技能说明**和 **hook**（由宿主来拦、来转交）。技能说明有两份：`run-flowmap-workflow` 教它反复运行 `flowmap next` 并照做，`create-flowmap-workflow` 教它[把一件事做成流程](/guide/create)。可以重复运行，不会覆盖你原有的配置。
+它会给这台机器上有的 Agent 装两样东西：**技能说明**和 **hook**（由宿主来拦、来转交）。技能说明有两份：`run-flowmap-workflow` 教它反复运行 `flowmap next` 并照做，`create-flowmap-workflow` 教它[把一件事做成流程](/guide/create)。可以重复运行，不会覆盖你原有的配置；[升级](/guide/quickstart#安装)以后再运行一次，技能说明才会跟着更新。
 
 | 想要的 | 命令 |
 |---|---|
@@ -71,7 +71,7 @@ Claude Code 和 Codex 以外的工具名来自公开资料，没有逐个实际�
 | | 技能说明 | hook | 要注意的 |
 |---|---|---|---|
 | Claude Code | `.claude/skills` | 全部 | 可以加 `--statusline`，在状态栏里一直显示进度 |
-| Codex | `.agents/skills` | 全部 | **要先信任这个项目，再在 `/hooks` 里逐条信任**。没做的话 hook 不会运行，它也不会提示。升级 `flowmap` 后 hook 有变化，要重新信任 |
+| Codex | `.agents/skills` | 全部 | **要先信任这个项目，再在 `/hooks` 里逐条信任**。没做的话 hook 不会运行，它也不会提示。升级后重新 `install`，如果 hook 有变化，要重新信任 |
 | Antigravity | `.agents/skills` | 除了进度图 | 工作区的 hook 在 `.agents/hooks.json`，要先信任这个项目才会运行。进度用 `flowmap watch` 看 |
 | Cursor | `.agents/skills` | 除了进度图、恢复会话后的提醒 | 没有只显示给用户看的出口，进度用 `flowmap watch` 看。它默认也会读 `.claude/settings.json` 里的 hook，两份都装不会出错 |
 | Kimi Code、OpenCode、Gemini CLI 等 | `.agents/skills` | 不装 | 走第一档。hook 机制各不相同，还没有接 |

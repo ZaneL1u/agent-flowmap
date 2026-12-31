@@ -73,6 +73,9 @@ pub fn asks(run: &Run, st: &State) -> String {
             .iter()
             .all(|a| w.actions.iter().any(|x| x == a))
     };
+    if st.waits.values().any(|w| w.kind == sched::ASIDE) {
+        l.push("- 下面有几项是先放在一边的，其余的已经接着做了。一次问完，每项各记一次；答复后只补做这几项。选「批准」就是照现在做的往下走。".into());
+    }
     if st.waits.values().any(pick) {
         l.push("- 里面有几处要拿主意，就各问一题，推荐的放第一个选项。全按推荐是批准，有一处不一样是打回。两种都把每处选了什么写进 --text，后面做事的人看得到。".into());
     }
@@ -104,7 +107,7 @@ pub fn asks(run: &Run, st: &State) -> String {
                 .map(|a| format!("  - {}：{}", word(a), means(a))),
         );
         let labs = sched::labels(run.g(), &w.node);
-        let route = if labs.is_empty() {
+        let route = if labs.is_empty() || w.kind == sched::ASIDE {
             ""
         } else {
             l.push(format!("  批准时还要选一条分支：{}", labs.join(" / ")));
@@ -265,7 +268,12 @@ fn step(run: &Run, wait: f64) -> Result<Turn> {
     let own = run.meta.agent_cmd.is_some();
     let (mut st, opened, fresh, mut news) = loop {
         let busy = driver::alive(run)?;
-        let st = run.state()?;
+        let mut st = run.state()?;
+        let ready = !sched::ready(run.g(), &st).is_empty() || sched::due(run.g(), &st);
+        if busy || ready || !sched::idle(&st) {
+            // 先放着的几项，等别的都走不动了再一起问
+            st.waits.retain(|_, w| w.kind != sched::ASIDE);
+        }
         let opened: Vec<String> = st
             .tasks
             .iter()
@@ -283,7 +291,6 @@ fn step(run: &Run, wait: f64) -> Result<Turn> {
             .filter(|(_, w)| !w.shown)
             .map(|(c, _)| c.clone())
             .collect();
-        let ready = !sched::ready(run.g(), &st).is_empty() || sched::due(run.g(), &st);
         let quiet = !busy && !ready;
         let over = st.status != Status::Running;
         // 派出去的子 Agent 还没交卷：可能还在后台跑，先等，不要马上又说一遍把它派出去

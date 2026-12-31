@@ -1,0 +1,88 @@
+{
+  "model": "gpt-6-luna",
+  "n": 5,
+  "seed": 2,
+  "arm": "flow",
+  "at": "2026-12-30T03:47:24.169Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 299,
+  "agents": 17,
+  "requests": 194,
+  "fresh": 115646,
+  "written": 0,
+  "cached": 3801588,
+  "output": 20608,
+  "dollars": 0.0599,
+  "context": 24545,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "入驻前置步骤已完成：M03、M04、M05 通过核验并完成通知归档；M01、M02 未通过证照核验。\n\n请决定：批准 M03、M04、M05 开店，或终止整条流程。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "waiting",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 5,
+  "steps": 58,
+  "right": 55,
+  "perfect": 3,
+  "missing": 0,
+  "wrong": 3,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 2,
+  "recalled": 2,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "license",
+      "got": {
+        "result": "fail",
+        "until": "none"
+      },
+      "want": {
+        "result": "fail",
+        "until": "2026-07-08"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "sample",
+      "got": {
+        "skus": "SKU05,SKU07,SKU08,SKU02,SKU03"
+      },
+      "want": {
+        "skus": "SKU05,SKU09,SKU07,SKU08,SKU02"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "training",
+      "got": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2026-12-29",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

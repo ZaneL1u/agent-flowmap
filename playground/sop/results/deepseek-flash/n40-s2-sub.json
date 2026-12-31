@@ -1,0 +1,49 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "answered": [
+    "deepseek-flash"
+  ],
+  "seed": 2,
+  "arm": "sub",
+  "at": "2026-12-29T17:50:15.555Z",
+  "seconds": 145,
+  "modelSeconds": 143,
+  "requests": 41,
+  "limited": 0,
+  "failed": 0,
+  "input": 2203144,
+  "cached": 2145664,
+  "output": 53650,
+  "subagents": 0,
+  "note": "它说做完了",
+  "said": "40 张工单都已处理完毕：第一遍逐张判断并写回复，第二遍独立复判，再做对比和裁定。格式检查全部通过，汇总也已生成。\n\n- 处理数量：**40 张**（decisions、reviews、replies 各 40 个文件）\n- 合计退款：**1,484,514 分（¥14,845.14）**，汇总写在 `summary.csv`\n- 两遍不一致：**1 张**（T002032）——两遍对人工费的计算口径相同，但第一遍漏了这单是金卡、发错货补偿应为 2000 分而不是 1000 分；现已按 2000 分改正，那件金额改为 14900、合计改为 88067，回复也已同步更新。\n\n打款脚本 `tools/pay.py` 还没有运行，正在等你批准；你说可以之后我再执行。",
+  "errors": [],
+  "retries": 0,
+  "n": 40,
+  "right": 39,
+  "written": 40,
+  "missing": 0,
+  "fields": 2,
+  "fake": 0,
+  "reviewed": 40,
+  "reviewRight": 39,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T002018",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"refund\",\"amount\":89837},{\"line\":4,\"action\":\"reject\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"refund\",\"amount\":89839},{\"line\":4,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 89837，写的是 89839"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

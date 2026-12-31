@@ -123,12 +123,23 @@ fn hook_file(a: Agent, s: &Scope) -> Result<Option<PathBuf>> {
 
 /// 配置里怎么写这个命令。装进工作区的会提交给同事，所以 PATH 里找得到时只写名字，
 /// 对方没装 flowmap 时也不能报错。
+///
+/// 用包管理器装的，真实路径里带版本号或哈希，升级就失效。这时由外层用 `FLOWMAP_BIN`
+/// 给一个不会变的写法。只认 `flowmap` 或以它结尾的绝对路径：相对路径换个目录就找不到，
+/// 换了名字以后认不出是自己装的。
 fn call(args: &str) -> Result<String> {
-    let me = std::env::current_exe()?.canonicalize()?;
-    let bin = if on_path(&me) {
-        "flowmap".into()
+    let set = std::env::var("FLOWMAP_BIN")
+        .ok()
+        .filter(|s| s == "flowmap" || Path::new(s).is_absolute() && s.ends_with("/flowmap"));
+    let bin = if let Some(s) = set {
+        quote(&s)
     } else {
-        quote(&me.display().to_string())
+        let me = std::env::current_exe()?.canonicalize()?;
+        if on_path(&me) {
+            "flowmap".into()
+        } else {
+            quote(&me.display().to_string())
+        }
     };
     Ok(format!(
         "command -v {bin} >/dev/null 2>&1 && {bin} {args} || true"

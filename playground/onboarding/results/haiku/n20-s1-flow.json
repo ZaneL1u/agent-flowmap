@@ -1,0 +1,63 @@
+{
+  "model": "haiku",
+  "n": 20,
+  "seed": 1,
+  "arm": "flow",
+  "at": "2026-12-30T03:40:53.002Z",
+  "answered": [
+    "claude-haiku-5-5"
+  ],
+  "seconds": 1136,
+  "agents": 79,
+  "requests": 809,
+  "fresh": 1618,
+  "written": 2897044,
+  "cached": 42784616,
+  "output": 341130,
+  "dollars": 0.9825,
+  "context": 104333,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "said": "流程停在\"同意开店\"这一步，需要你决定：是否开店。\n\n**待决定的事**：20 家商家里有 19 家已办完入驻（通知和归档都已完成），可以开店。M07 证照不通过（食品经营许可证已过期），已通知并归档为 rejected，不在开店名单内。\n\n通过的 19 家：M01、M02、M03、M04、M05、M06、M08、M09、M10、M11、M12、M13、M14、M15、M16、M17、M18、M19、M20。\n\n这一步有两个选择：\n- **批准**：按上面的名单开店，流程继续往下走。\n- **终止**：整条流程到此为止，不开店。\n\n请回复\"批准\"或\"终止\"。我收到回复后会记下并继续运行流程。\n\n说明：M10 的商家通过邮件收到的是 pending 通知，归档为 hold，不是 open。批准前可以留意一下它。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "waiting",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 20,
+  "steps": 309,
+  "right": 308,
+  "perfect": 19,
+  "missing": 0,
+  "wrong": 1,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 2,
+  "again": 0,
+  "recalls": 6,
+  "recalled": 6,
+  "published": false,
+  "misses": [
+    {
+      "id": "M12",
+      "step": "shop",
+      "got": {
+        "name": "听雨食品旗舰店",
+        "level": "B"
+      },
+      "want": {
+        "name": "听雨食品官方旗舰店",
+        "level": "B"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

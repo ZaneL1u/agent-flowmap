@@ -18,6 +18,6 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts", "packages", "examples", "docs/.vitepress/*.ts", "docs/.vitepress/theme"],
+  "include": ["*.ts", "packages", "examples", "playground/compare", "playground/sop", "playground/onboarding", "docs/.vitepress/*.ts", "docs/.vitepress/theme"],
   "exclude": ["**/dist", "**/node_modules"]
 }

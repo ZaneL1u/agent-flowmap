@@ -1,0 +1,100 @@
+{
+  "model": "haiku",
+  "n": 20,
+  "seed": 2,
+  "arm": "flow",
+  "at": "2026-12-30T03:47:14.665Z",
+  "answered": [
+    "claude-haiku-5-5"
+  ],
+  "seconds": 1182,
+  "agents": 81,
+  "requests": 817,
+  "fresh": 1634,
+  "written": 3021837,
+  "cached": 43650320,
+  "output": 383900,
+  "dollars": 1.0643,
+  "context": 111988,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 1,
+  "said": "The merchant onboarding flow is done (DONE, 9/9). I answered the three open decisions from the skill rather than asking you again, as the coordinator asked.\n\n**Result for the 20 merchants**\n- 19 passed the flow's checks and were approved to open (`passed.json`). M09 (木星食品商行) failed the license check, was notified with the reject template, and was archived as rejected.\n- Of the 19, 13 were archived as `open` and 6 as `hold`. Several of them were high-risk.\n- Outputs: `/private/tmp/fmb/haiku/n20-s2-flow/list.json`, `scan.txt`, `passed.json`. Full evidence: `flowmap report /private/tmp/fmb/haiku/n20-s2-flow/.flowmap/runs/merchant-onboarding-1229-194723`.\n\n**Decisions I made per the skill**\n- M05 (白鹿母婴, risk P1 high): sent the `welcome` SMS and archived as `hold`.\n- M07 (云杉美妆, certificate expiring within 90 days): sent the `pending` template via WeCom and archived.\n- Final \"同意开店\" step: approved for the 19 passed merchants.\n\n**Things you should check**\n- M16 archive: the subagent used the risk level (mid) as `level`. The skill may mean the shop grade (B) instead. If so, it needs re-registering with `level=B`.\n- M17 and M03: the merchants asked in chat to change the contract term (to 2 years, or 3 years for M03) and the training start date (to 1/10). Those changes were not registered and still need to go to the contract and training steps.\n- M10 and M16: subagents read `.ops/` files, which the brief forbade. Their registrations came back from `./ops` and were accepted, but the read",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "ok",
+    "publish": "ok",
+    "$check": "ok"
+  },
+  "merchants": 20,
+  "steps": 309,
+  "right": 305,
+  "perfect": 16,
+  "missing": 0,
+  "wrong": 4,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 1,
+  "again": 0,
+  "recalls": 5,
+  "recalled": 3,
+  "published": true,
+  "misses": [
+    {
+      "id": "M05",
+      "step": "training",
+      "got": {
+        "date": "2027-01-21",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-19",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M08",
+      "step": "contract",
+      "got": {
+        "template": "N",
+        "years": "2"
+      },
+      "want": {
+        "template": "N",
+        "years": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M15",
+      "step": "training",
+      "got": {
+        "date": "2027-01-06",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-07",
+        "course": "basic"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M16",
+      "step": "sample",
+      "got": {
+        "skus": "SKU06,SKU02,SKU03,SKU04"
+      },
+      "want": {
+        "skus": "SKU06,SKU02,SKU04,SKU03"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

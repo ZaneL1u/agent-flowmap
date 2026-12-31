@@ -40,9 +40,9 @@ flowmap convert 流程.json 流程.yaml
 |---|---|
 | `id` `name` `desc` | `desc` 只给看图的人看，不进任务书 |
 | `accept` | 验收标准，见下 |
-| `outputs` | `[{name, path, required, schema, desc, allowOld}]`。文件必须是这一轮新写的，除非 `allowOld`。`desc` 会出现在下游的任务书里 |
+| `outputs` | `[{name, path, required, schema, desc, allowOld}]`。文件必须是这一轮新写的，除非 `allowOld`；通配出一批的，打回后改过一个就行。`desc` 会出现在下游的任务书里 |
 | `join` | 多条入边时 `all`（缺省）还是 `any` |
-| `forEach` | `{items: "产物#/指针" 或 "inputs#/指针", parallel}`，按清单逐项展开，每项一个任务，用 `{{item.字段}}` 取值 |
+| `forEach` | `{items: "产物#/指针" 或 "inputs#/指针", parallel}`，按清单逐项展开，每项一个任务，用 `{{item.字段}}` 取值。写在脚本上最划算；写在 `agent` 上是[一项派一个子 Agent](/implementation/decisions#一批同类的活-默认不拆)，多数时候不值得 |
 | `rejectTo` `maxReworks` | 能退回哪些上游步骤，本环节里没有就往外层找；这一步最多被打回几次，超过就问人 |
 | `gather` | 要和 `rejectTo` 一起写。没通过时先记着，等后面同样写了 `gather` 的检查都查完，问题合成一次打回。没写的步骤要等问题解决了才会跑 |
 | `timeout` `retries` | 秒；自动重试次数 |
@@ -73,6 +73,17 @@ flowmap convert 流程.json 流程.yaml
 **`human`**：`ask`、`show`（给人看哪些产物，不写时列出上一步的产物）、`notify`（只通知，不等答复）。
 
 **`stage`**：`goal`、`accept`，加上 `nodes` + `edges`，或者 `ref` 引用另一个文件、`with` 传输入。
+
+## 几项有疑问时
+
+一批里只有几项拿不准，不用整批停下来等人：
+
+- 整批做的 Agent 步骤，交卷时加 `--aside '[{"item": "哪一项", "question": "要用户定什么"}]'`。写法在任务书里。
+- 逐项派的 Agent 步骤，那一项用 `--outcome human` 问，后面有逐项的步骤时效果一样。
+
+后面写了 `forEach` 的步骤先做其余的项。走到要整批一起做的步骤之前，引擎把问题一次问完。答复之后只补做这几项，做过的不重做，写了 `once` 的也不会重复。选「批准」就是照现在做的往下走。
+
+靠 `key` 认是哪一项，前后清单的 `key` 要一致；对不上的那一步整步等着。检查命令能从 `FLOWMAP_ASIDE` 读到放着的是哪几项，一行一个。
 
 ## 验收标准
 
@@ -113,7 +124,7 @@ edges:
 
 ## 用 TypeScript 写
 
-有补全和类型检查，产出的还是普通 JSON：
+有补全和类型检查，产出的还是普通 JSON。这个包还没有发布到 npm，要先克隆仓库、运行 `bun install`：
 
 ```bash
 bun packages/kit/src/cli.ts build examples/research.map.ts

@@ -106,5 +106,5 @@
 | 环境变量 | 说明 |
 |---|---|
 | `FLOWMAP_HOME` | 运行记录放哪。不设时用当前目录往上第一个已有的 `.flowmap`，都没有就在当前目录新建 |
-| `FLOWMAP_BIN` | 打印给 Agent 的命令里，`flowmap` 写成什么。不设时，PATH 里找得到就写 `flowmap`，找不到才写完整路径 |
+| `FLOWMAP_BIN` | 打印给 Agent 的命令里，`flowmap` 写成什么。不设时，PATH 里找得到就写 `flowmap`，找不到才写完整路径。设成 `flowmap` 或以 `/flowmap` 结尾的绝对路径时，`flowmap install` 装的 hook 也用它 |
 | `FLOWMAP_FLOWS` | 另外还从哪些目录找流程，多个用冒号隔开 |

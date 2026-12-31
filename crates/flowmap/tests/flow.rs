@@ -92,6 +92,20 @@ fn routes_and_skip() {
     assert_eq!(got, ["ok", "skipped", "ok", "ok"]);
 }
 
+/// 系统的报错只有 No such file，看不出缺的是命令。
+#[test]
+fn a_command_that_cannot_start_is_named() {
+    let t = T::new();
+    let n = json!({"id": "a", "type": "script", "run": ["no-such-command", "x"]});
+    let r = t.go(json!([n]), json!([])).next();
+    assert_eq!(r.status, "failed", "{}", r.text);
+    assert!(
+        r.text.contains("启动不了命令 no-such-command"),
+        "{}",
+        r.text
+    );
+}
+
 #[test]
 fn script_failure_retries_then_stops() {
     let t = T::new();
@@ -985,4 +999,24 @@ fn warnings_reach_the_user() {
         o.contains("## 还没解决的") && o.contains("缺浏览器") && o.contains("## 时间"),
         "{o}"
     );
+}
+
+#[test]
+fn a_list_that_shrinks_after_rework_still_submits() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            sh("fix", r#"[ -f l.json ] && echo '[{"id":"b"}]' > l.json || echo '[{"id":"a"},{"id":"b"}]' > l.json"#, json!({"outputs": [{"name": "l", "path": "l.json"}]})),
+            agent("audit", json!({"forEach": {"items": "l"}, "writes": ["{{item.id}}.txt"], "outputs": []})),
+            sh("gate", r#"[ -f once ] && exit 0; touch once; echo '{"outcome":"rework","issues":[{"title":"再来"}]}' > "$FLOWMAP_RESULT_FILE""#, json!({"rejectTo": ["fix"]})),
+        ]),
+        json!(["fix -> audit", "audit -> gate"]),
+    );
+    for _ in 0..2 {
+        for x in r.next().tasks {
+            r.put(if x.contains("[a]") { "a.txt" } else { "b.txt" }, &x);
+            ok(r.submit(&x, &[]));
+        }
+    }
+    assert_eq!(r.next().status, "ok");
 }

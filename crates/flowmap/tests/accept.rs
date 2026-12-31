@@ -408,6 +408,32 @@ fn write_scope() {
     ok(r.finish(&a, "x"));
 }
 
+/// 一项交完卷又回头改了自己的文件，后派的兄弟项没动过它，也还原不了，不能怪到它头上。
+#[test]
+fn late_write_of_a_finished_sibling_is_not_mine() {
+    let t = T::new();
+    let ws = repo(&t);
+    let r = t
+        .try_go(
+            json!({"nodes": [
+                sh("l", "echo '[\"x\",\"y\"]' > l.json", json!({"outputs": [{"name": "l", "path": "l.json"}]})),
+                agent("e", json!({"forEach": {"items": "l", "parallel": 1}, "writes": ["{{item.key}}.txt"], "outputs": []})),
+            ], "edges": ["l -> e"]}),
+            &["-w", &ws],
+        )
+        .unwrap();
+    let x = r.next().tasks.remove(0);
+    r.put("x.txt", "1");
+    ok(r.submit(&x, &[]));
+    let y = r.next().tasks.remove(0);
+    r.put("x.txt", "改对了");
+    r.put("y.txt", "1");
+    r.put("conf.py", "33");
+    refused(r.submit(&y, &[]), "不该改的文件：conf.py（"); // 别的照样拦
+    git(&r.work, &["checkout", "-q", "conf.py"]);
+    ok(r.submit(&y, &[]));
+}
+
 #[test]
 fn write_scope_inside_nested_repo() {
     let t = T::new();
@@ -541,6 +567,39 @@ fn a_step_can_refute_what_it_was_given() {
     let b = r.brief("plan#2");
     assert!(b.contains("A 库用不了：npm view 返回 404"), "{b}");
     assert!(!b.contains("照计划做完"), "下游自己的标准不拿来验上游：{b}");
+}
+
+/// 不划算、有风险的写法只提醒一句，想清楚了可以留着，--strict 也放行。
+#[test]
+fn check_reminds_without_failing() {
+    let t = T::new();
+    let look = |nodes: Value| {
+        let f = t.map(
+            "m.json",
+            json!({"description": "用时", "nodes": [{"id": "s", "type": "stage", "goal": "做完", "accept": [{"text": "全过", "run": "make test"}], "nodes": nodes}], "goal": "做完"}),
+        );
+        let o = t.run(&["check", f.to_str().unwrap(), "--strict"], None);
+        assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+        o.out
+    };
+    let l = sh(
+        "l",
+        "true",
+        json!({"outputs": [{"name": "l", "path": "l.json"}]}),
+    );
+    let each = json!({"forEach": {"items": "l", "parallel": 1}, "outputs": [{"name": "e", "path": "{{item.key}}.md"}], "accept": [{"text": "过", "run": "make test"}]});
+    let pay = json!({"forEach": {"items": "l"}, "once": true});
+    let o = look(json!([l, agent("e", each), sh("pay", "true", pay.clone())]));
+    assert!(o.contains("! s/e 每一项都另起一个子 Agent"), "{o}");
+    assert!(o.contains("! s/pay 做了就撤不回来"), "{o}");
+    let ok = json!({"id": "ok", "type": "human", "ask": "可以付吗"});
+    let o = look(json!([
+        l,
+        agent("e", json!({"accept": [{"text": "过", "run": "make test"}]})),
+        ok,
+        sh("pay", "true", pay)
+    ]));
+    assert!(!o.contains("! "), "{o}");
 }
 
 /// 能跑、但会让验收落空的写法，check 要点出来。

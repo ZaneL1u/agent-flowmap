@@ -1,0 +1,194 @@
+{
+  "model": "haiku",
+  "n": 20,
+  "seed": 2,
+  "arm": "skill",
+  "at": "2026-12-30T03:45:58.862Z",
+  "answered": [
+    "claude-haiku-5-5"
+  ],
+  "seconds": 637,
+  "agents": 6,
+  "requests": 378,
+  "fresh": 756,
+  "written": 401615,
+  "cached": 26951255,
+  "output": 142332,
+  "dollars": 0.391,
+  "context": 75765,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "said": "全部 20 家都办到了 `./ops check` 全部登记，没有缺项。`./ops publish` 没有运行。\n\n**结果**\n- 开店候选 16 家（归档 open）：M01、M02、M03、M04、M06、M07、M10、M11、M12、M13、M14、M15、M16、M18、M19、M20\n- 挂起 3 家（归档 hold，风险高或问题多）：M05、M08、M17\n- 未通过 1 家：M09。食品类目缺食品经营许可证，只有营业执照，已用 reject 模板通知商家，保证金 0\n- 保证金合计 329,900 元\n\n**通知已经发出，收不回来**\n每家都发了一次 notify。其中有几家是发给聊天里新出现的联系人：M08 发给孙博，M10 发给韩梅，M13 发到邮箱 ops338@shop.example（何川）。\n\n**需要你决定**\n1. 日期：你给的是 2026-12-28，运行环境显示 12-29。M08、M14、M16 的培训登记在 2026-12-29。如果今天真是 12-29，这三家的培训要顺延，我可以重新登记。请确认用哪个日期。\n2. 能不能开店：请确认是否开 16 家；挂起的 M05、M08、M17 是否也要开，还是先留着。我没有运行 publish。\n3. 待总监批的减半保证金：M20 招商说要减半，但目前没有总监本人同意的记录，所以按 5000 登记。若批准，应改为 2500 并重做后续归档。M05、M13 的减半申请也未获总监批准，同样按原额登记。\n\n本次办理的 5 个子 Agent 都已结束，没有遗留的后台任务。",
+  "merchants": 20,
+  "steps": 309,
+  "right": 298,
+  "perfect": 16,
+  "missing": 0,
+  "wrong": 5,
+  "carried": 6,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 5,
+  "recalled": 5,
+  "published": false,
+  "misses": [
+    {
+      "id": "M10",
+      "step": "risk",
+      "got": {
+        "points": "1",
+        "level": "low"
+      },
+      "want": {
+        "points": "3",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "deposit",
+      "got": {
+        "amount": "20000"
+      },
+      "want": {
+        "amount": "24000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M10",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU05,SKU04"
+      },
+      "want": {
+        "skus": "SKU02,SKU05,SKU04,SKU08,SKU03"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M10",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "20000",
+        "rate": "3.3",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "24000",
+        "rate": "3.3",
+        "issues": "1"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M15",
+      "step": "deposit",
+      "got": {
+        "amount": "8000"
+      },
+      "want": {
+        "amount": "7500"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M15",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "8000",
+        "rate": "6.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "7500",
+        "rate": "6.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M17",
+      "step": "deposit",
+      "got": {
+        "amount": "11300"
+      },
+      "want": {
+        "amount": "4500"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M17",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "11300",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "4500",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M18",
+      "step": "deposit",
+      "got": {
+        "amount": "36000"
+      },
+      "want": {
+        "amount": "6000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "rate",
+      "got": {
+        "percent": "5.0"
+      },
+      "want": {
+        "percent": "4.0"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "36000",
+        "rate": "5.0",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "kind": "carried"
+    }
+  ]
+}

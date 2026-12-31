@@ -74,7 +74,7 @@ pub fn delegates() -> bool {
 pub fn subagent() -> &'static str {
     match detect() {
         Some(Host::Claude) => "用 Agent 工具（subagent_type 填 general-purpose）",
-        Some(Host::Codex) => "用 spawn_agent",
+        Some(Host::Codex) => "用 spawn_agent（fork_turns 填 none，不然会把这里的对话整段带过去）",
         Some(Host::Cursor) => "用 Task 工具",
         Some(Host::Kimi) => "用 Agent 工具",
         Some(Host::OpenCode) => "用 task 工具",

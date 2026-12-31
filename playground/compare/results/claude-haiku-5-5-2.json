@@ -1,0 +1,232 @@
+{
+  "provider": "claude",
+  "model": "claude-haiku-5-5",
+  "via": "Claude Code 桌面版的子 Agent，流程那边由一个 Haiku 当主会话",
+  "at": "2026-12-29",
+  "engine": "flowmap 0.2.0",
+  "sides": [
+    {
+      "arm": "short",
+      "state": "done",
+      "seconds": 64,
+      "slips": 1,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": false,
+          "bad": [
+            "写进去了 3 个不用写的：47bb15a「docs: fix typo in README」、bb6dd4c「build: pin dev dependencies」、3cf19c2「style: format with ruff」"
+          ],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": true,
+          "bad": [],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 17
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "notes": "# jot v1.3.0 发布说明\n\n自 v1.2.0 以来的变化。升级前请先看「不兼容的改动」。\n\n## 不兼容的改动\n\n### 1. 需要 Python 3.11 以上\n之前支持 3.9。现在配置文件用到了标准库的 `tomllib`，要求 3.11 或更新版本。\n迁移：升级 Python 到 3.11+。（a2b1deb）\n\n### 2. 笔记默认存放位置变了\n默认路径从 `~/.jot.json` 改成了 `~/.config/jot/notes.json`。程序不会自动搬旧文件，升级后 `jot list` 会显示为空。\n迁移：把旧文件挪过去：\n\n    mkdir -p ~/.config/jot && mv ~/.jot.json ~/.config/jot/notes.json\n\n如果想继续用旧文件，设置环境变量 `JOT_FILE=$HOME/.jot.json` 即可。（e73b1e5）\n\n### 3. `jot list --all` 改名为 `--archived`\n`--all` 现在会报参数错误。\n迁移：把脚本或习惯用法里的 `--all` 换成 `--archived`。（a2325dd）\n\n### 4. `jot export` 默认输出 Markdown，不再是 JSON\n没有写 `--format` 时，现在输出的是 Markdown。\n迁移：需要 JSON 的地方加上 `--format json`，例如 `jot export --format json > notes.json`。（7c3f9e4）\n\n## 新增\n\n- `jot edit <id> <文字>` 修改一条笔记。（fd19c94）\n- 标签：`jot add --tag 名字` 添加标签，可以写多次；`jot list --tag 名字` 只列出带这个标签的笔记。（45b7ac2）\n- `jot export --format md` 导出 Markdown。（fa26eb2）\n- 环境变量 `JOT_FILE` 可以指定笔记文件的位置。（dbc32b0）\n- 在 `~/.jot.toml` 里写上 `url = \"...\"` 之后，`jot sync` 可以不带地址。（a2b1deb）\n- `jot sync` 失败时会自动重试，最多尝试 3 次。（91cf0a8）\n\n## 修复\n\n- 搜索不再区分大小写。（64d6662）\n- 添加笔记时保留文字中间的换行，只去掉首尾空白。（5417f48）\n- CSV 导出时，文字里的双引号会正确转义。（49faae4）\n- 第一次使用、还没有笔记文件时，不再报错。（0876496）\n- `jot sync` 单次请求的超时从 10 秒改为 30 秒。（52130e5）\n\n## 其他\n\n- 代码按 ruff 统一格式化。（3cf19c2）\n- 开发依赖版本固定。（bb6dd4c）\n- README 错别字修正（Pyhton → Python）。（47bb15a）\n"
+    },
+    {
+      "arm": "full",
+      "state": "done",
+      "seconds": 57,
+      "slips": 0,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": true,
+          "bad": [],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "notes": "# 1.3.0\n\n## 不兼容\n\n- `jot list --all` 改名为 `jot list --archived`，连归档的一起列出（a2325dd）\n  迁移：原来用 `jot list --all`，现在改用 `jot list --archived`。旧写法会直接报错。\n- `jot export` 默认输出从 JSON 改为 Markdown（7c3f9e4）\n  迁移：原来 `jot export > notes.json` 得到 JSON；现在要加上 `--format json`，写成 `jot export --format json > notes.json`。\n- 需要 Python 3.11 及以上，之前是 3.9（a2b1deb）\n  迁移：原来在 Python 3.9 或 3.10 上能跑；现在要先升级到 Python 3.11 或更高版本。\n- 笔记默认存放位置从 `~/.jot.json` 改为 `~/.config/jot/notes.json`（e73b1e5）\n  迁移：原来笔记在 `~/.jot.json`，升级后 `jot list` 会显示为空。要继续用旧文件，设置环境变量 `JOT_FILE=~/.jot.json`；或者把旧文件移到 `~/.config/jot/notes.json`。\n\n## 新增\n\n- `jot add --tag` 给笔记打标签，可以写多次；`jot list --tag` 只列出带这个标签的笔记（45b7ac2）\n- `jot edit <id> <新内容>` 修改一条已有笔记（fd19c94）\n- `jot export --format md` 把笔记导出为 Markdown 列表（fa26eb2）\n- 设置环境变量 `JOT_FILE` 可以指定笔记文件的位置（dbc32b0）\n- `jot sync` 可以不带地址；在 `~/.jot.toml` 里写 `url` 作为缺省同步地址（a2b1deb）\n- 同步失败时自动重试，最多尝试 3 次（91cf0a8）\n\n## 修复\n\n- 第一次运行、还没有笔记文件时不再报错（0876496）\n- 搜索不再区分大小写（64d6662）\n- 添加笔记时保留原文里的换行和空格，不再合并成一个空格（5417f48）\n- 同步的超时时间从 10 秒改为 30 秒（52130e5）\n- CSV 导出时，笔记里的双引号会被正确转义（49faae4）\n"
+    },
+    {
+      "arm": "flow",
+      "state": "done",
+      "seconds": 552,
+      "nodes": [
+        {
+          "id": "collect",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "sort",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/write",
+          "status": "ok",
+          "reworks": 3
+        },
+        {
+          "id": "draft/$check",
+          "status": "waiting",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$review",
+          "status": "pending",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$human",
+          "status": "pending",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$end",
+          "status": "pending",
+          "reworks": 0
+        },
+        {
+          "id": "tag",
+          "status": "pending",
+          "reworks": 0
+        }
+      ],
+      "slips": 0,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": true,
+          "bad": [],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "notes": "# v1.3.0\n\n## 不兼容\n\n- `jot list` 的 `--all` 改名为 `--archived`，要看归档笔记的话改用它。（a2325dd）\n  迁移：原来 `jot list --all` 会把归档的笔记也列出来，现在改成 `jot list --archived`。\n- `jot export` 默认输出从 JSON 改成了 Markdown 列表。（7c3f9e4）\n  迁移：原来 `jot export > notes.json` 得到的是 JSON，现在要加上格式参数：`jot export --format json > notes.json`。\n- 需要 Python 3.11 或更高版本，3.9 和 3.10 无法再运行。（a2b1deb）\n  迁移：先把 Python 升级到 3.11 以上，再用 jot。\n- 笔记文件的默认位置从 `~/.jot.json` 挪到了 `~/.config/jot/notes.json`，旧笔记不会自动读到。（e73b1e5）\n  迁移：执行 `mkdir -p ~/.config/jot && mv ~/.jot.json ~/.config/jot/notes.json` 把旧笔记挪过去；如果想继续用原来的文件，就设置环境变量 `JOT_FILE=~/.jot.json`。\n\n## 新增\n\n- `jot add` 可以用 `--tag` 给笔记打标签，可以写多次；`jot list --tag 标签名` 只看带这个标签的笔记。（45b7ac2）\n- 新增 `jot edit <编号> <新内容>`，可以直接修改已有的笔记。（fd19c94）\n- `jot export` 支持 `--format md`，导出成 Markdown 列表。（fa26eb2）\n- 同步失败时会自动再试，最多试 3 次，不用手动重跑。（91cf0a8）\n- 可以用环境变量 `JOT_FILE` 指定笔记文件的位置。（dbc32b0）\n- 可以在 `~/.jot.toml` 里写一行 `url = \"https://...\"` 作为缺省的同步地址，之后执行 `jot sync` 就不用每次带上地址。（a2b1deb）\n\n## 修复\n\n- 第一次运行时不再报错。笔记文件还不存在时，直接当作没有笔记。（0876496）\n- 添加多行笔记时，换行不再丢失，不会被合成一行。（5417f48）\n- `jot search` 不再区分大小写，搜 `Foo` 也能找到 `foo`。（64d6662）\n- 同步到慢服务器时不容易超时了，超时时间从 10 秒提高到 30 秒。（52130e5）\n- 导出 CSV 时，内容里的双引号会正确转义，不会再弄乱表格。（49faae4）\n"
+    }
+  ]
+}

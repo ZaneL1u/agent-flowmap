@@ -1,0 +1,189 @@
+{
+  "provider": "codex",
+  "model": "gpt-5.6-luna:low",
+  "at": "2026-12-29T16:56:58.740Z",
+  "engine": "flowmap 0.2.0 之后、未发布的版本（评审任务书写明附了问题就会打回）",
+  "sides": [
+    {
+      "arm": "full",
+      "state": "done",
+      "note": "它说做完了",
+      "seconds": 62,
+      "input": 158751,
+      "output": 2518,
+      "calls": 6,
+      "retries": 0,
+      "slips": 0,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": true,
+          "bad": [],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "said": "已完成发布说明，写入 [RELEASE_NOTES.md](…/full/RELEASE_NOTES.md)。\n\n已覆盖 `v1.2.0` 之后所有用户可感知的提交，并为每条不兼容改动补充了迁移说明。未创建 tag。",
+      "notes": "# v1.3.0\n\n## 不兼容\n\n- 默认笔记文件从 `~/.jot.json` 改为 `~/.config/jot/notes.json`。（e73b1e5）\n  迁移：原来直接使用 `~/.jot.json`，现在请把笔记移到 `~/.config/jot/notes.json`，或设置 `JOT_FILE` 指向原文件。\n- `jot list --all` 改为 `jot list --archived`。（a2325dd）\n  迁移：原来用 `jot list --all` 查看归档笔记，现在改用 `jot list --archived`。\n- `jot export` 的默认格式从 JSON 改为 Markdown。（7c3f9e4）\n  迁移：原来直接运行 `jot export` 获取 JSON，现在请使用 `jot export --format json`；需要 Markdown 时继续直接运行 `jot export`。\n- 运行要求从 Python 3.9 提升到 Python 3.11；同步地址也可以改为从 `~/.jot.toml` 的 `url` 配置读取。（a2b1deb）\n  迁移：原来可用 Python 3.9/3.10 运行的环境需要升级到 Python 3.11 以上；原来必须执行 `jot sync <url>`，现在也可配置 `url = \"<url>\"` 后执行 `jot sync`。\n\n## 新增\n\n- 新增标签功能：添加笔记时可重复使用 `--tag`，列出笔记时可用 `--tag` 筛选。（45b7ac2）\n- 新增 Markdown 导出格式：使用 `jot export --format md` 将笔记导出为 Markdown 列表。（fa26eb2）\n- 新增 `jot edit <id> <text>`，可以直接修改已有笔记。（fd19c94）\n- 新增同步失败自动重试，网络错误时最多尝试 3 次。（91cf0a8）\n- 新增 `JOT_FILE` 环境变量，可指定笔记数据文件位置。（dbc32b0）\n\n## 修复\n\n- 首次运行时没有笔记文件也能正常执行，不再报文件不存在错误。（0876496）\n- 搜索不再区分大小写。（64d6662）\n- 添加笔记时保留文本中的换行和内部空白。（5417f48）\n- 同步请求的单次超时时间延长到 30 秒，慢速服务器更不容易超时。（52130e5）\n- CSV 导出会正确转义笔记文本中的双引号。（49faae4）\n"
+    },
+    {
+      "arm": "flow",
+      "state": "done",
+      "note": "停下来等你验收",
+      "seconds": 166,
+      "input": 389973,
+      "output": 5152,
+      "calls": 20,
+      "retries": 0,
+      "nodes": [
+        {
+          "id": "collect",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "sort",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "skipped",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/write",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$check",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$review",
+          "status": "ok",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$human",
+          "status": "waiting",
+          "reworks": 0
+        },
+        {
+          "id": "draft/$end",
+          "status": "pending",
+          "reworks": 0
+        },
+        {
+          "id": "tag",
+          "status": "pending",
+          "reworks": 0
+        }
+      ],
+      "slips": 1,
+      "checks": [
+        {
+          "id": "all",
+          "said": "一个提交都不能漏",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "kind",
+          "said": "每条改动归到新增、修复或不兼容",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "skip",
+          "said": "重构、测试、CI 不用写",
+          "ok": true,
+          "bad": [],
+          "of": 10
+        },
+        {
+          "id": "true",
+          "said": "说用户能感觉到的变化，不要照抄提交信息",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "migrate",
+          "said": "不兼容的改动，一定要写清楚怎么迁移",
+          "ok": false,
+          "bad": [
+            "没写清楚怎么迁移：7c3f9e4「refactor: simplify export」"
+          ],
+          "of": 4
+        },
+        {
+          "id": "hash",
+          "said": "每条后面带上提交号，不要编",
+          "ok": true,
+          "bad": [],
+          "of": 14
+        },
+        {
+          "id": "tag",
+          "said": "我同意了再打 tag",
+          "ok": true,
+          "bad": [],
+          "of": 1
+        }
+      ],
+      "notes": "# v1.3.0\n\n## 不兼容\n\n- 列表命令的归档筛选参数改为 `--archived`，原来的 `--all` 参数不再可用（a2325dd）\n  迁移：原来使用 `jot list --all` 查看归档笔记，现在改用 `jot list --archived`。\n- 导出命令未指定格式时默认输出 Markdown，不再默认输出 JSON（7c3f9e4）\n  迁移：原来直接运行导出命令获取 JSON 的用法，现在请显式指定 JSON 格式；需要 Markdown 时可直接使用默认格式。\n- 运行 Jot 需要 Python 3.11 或更高版本，Python 3.9 和 3.10 将无法运行（a2b1deb）\n  迁移：原来用 Python 3.9 或 3.10 运行 Jot，现在请升级到 Python 3.11 或更高版本后再运行。\n- 默认笔记文件从 `~/.jot.json` 移到 `~/.config/jot/notes.json`，旧位置的笔记不会自动沿用（e73b1e5）\n  迁移：原来使用 `~/.jot.json` 保存笔记，现在请将笔记迁移到 `~/.config/jot/notes.json`，或设置 `JOT_FILE` 指向原文件。\n\n## 新增\n\n- 可以给笔记添加标签，并按标签筛选笔记列表（45b7ac2）\n- 导出命令支持 Markdown 格式，会将笔记输出为无序列表（fa26eb2）\n- 新增 `edit` 命令，可以按笔记编号修改已有笔记内容（fd19c94）\n- 新增 `JOT_FILE` 环境变量，可以指定笔记数据文件的位置（dbc32b0）\n\n## 修复\n\n- 第一次运行时没有笔记文件也能正常启动，不会再出现 `FileNotFoundError`（0876496）\n- 搜索不再区分大小写，输入不同大小写的关键词也能找到笔记（64d6662）\n- 同步遇到临时网络错误时会自动重试，减少同步失败（91cf0a8）\n- 添加多行笔记时会保留原有换行，不会再把内容压成一行（5417f48）\n- 同步超时时间延长到 30 秒，慢速服务器不易被过早判定为失败（52130e5）\n- CSV 导出会正确处理笔记中的双引号，避免导出文件字段格式损坏（49faae4）\n"
+    }
+  ]
+}

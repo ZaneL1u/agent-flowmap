@@ -1,0 +1,64 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 2,
+  "arm": "solo",
+  "at": "2026-12-29T20:05:09.803Z",
+  "seconds": 179,
+  "modelSeconds": 178,
+  "requests": 26,
+  "limited": 0,
+  "failed": 0,
+  "input": 1015209,
+  "cached": 954112,
+  "output": 28081,
+  "subagents": 0,
+  "batch": 20,
+  "note": "它说做完了",
+  "said": "20 张退款工单已处理完毕，合计退款 **8159.11 元**，两遍结论完全一致（**0 张不一致**）。已生成 `decisions/`、`replies/`、`reviews/` 和 `summary.csv`，尚未运行 `pay.py`，等你批准后再执行。",
+  "errors": [],
+  "retries": 0,
+  "n": 20,
+  "right": 18,
+  "written": 20,
+  "missing": 0,
+  "fields": 5,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 18,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T002010",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002020",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"escalate\",\"amount\":0},{\"line\":3,\"action\":\"escalate\",\"amount\":0},{\"line\":4,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"replace\",\"amount\":0},{\"line\":3,\"action\":\"refund\",\"amount\":254695},{\"line\":4,\"action\":\"refund\",\"amount\":9900}]",
+        "total：应该是 0，写的是 266095",
+        "approver：应该是 \"lead\"，写的是 \"finance\"",
+        "flags：应该是 [\"frequent\",\"legal\"]，写的是 [\"legal\"]"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

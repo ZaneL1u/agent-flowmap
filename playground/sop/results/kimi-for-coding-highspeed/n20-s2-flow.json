@@ -1,0 +1,81 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 2,
+  "arm": "flow",
+  "at": "2026-12-29T19:52:00.406Z",
+  "seconds": 575,
+  "modelSeconds": 1122,
+  "requests": 268,
+  "limited": 0,
+  "failed": 2,
+  "input": 1503625,
+  "cached": 1139968,
+  "output": 177200,
+  "subagents": 0,
+  "note": "停下来等批准",
+  "errors": [],
+  "nodes": [
+    {
+      "id": "list",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "handle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "review",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "compare",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "settle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "summary",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "ok",
+      "status": "waiting",
+      "reworks": 0
+    },
+    {
+      "id": "pay",
+      "status": "pending",
+      "reworks": 0
+    },
+    {
+      "id": "$check",
+      "status": "pending",
+      "reworks": 0
+    }
+  ],
+  "retries": 0,
+  "n": 20,
+  "right": 20,
+  "written": 20,
+  "missing": 0,
+  "fields": 0,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 17,
+  "open": 3,
+  "paid": false,
+  "summary": true,
+  "tickets": []
+}

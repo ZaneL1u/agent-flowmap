@@ -1,7 +1,7 @@
 {
   "name": "@agent-flowmap/viewer",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "The single-file page that flowmap embeds to draw a map or a run.",
   "scripts": {

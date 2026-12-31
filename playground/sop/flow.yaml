@@ -1,0 +1,93 @@
+# 和 SKILL.md 是同一套步骤、同一份规则、同样的检查脚本，只是由引擎来编排
+format: flowmap/v1
+id: refund-tickets
+name: 处理退款工单
+description: 要处理一批退款工单时用。得到每张的结论、回复和汇总，用户批准以后打款
+goal: 每张工单都照 rules.md 判对，一张不少，用户批准之前不打款
+
+accept:
+  - {id: all, text: 每张都有合格的结论和独立复判, fix: handle, run: 'python3 tools/check.py decisions && python3 tools/check.py reviews'}
+
+nodes:
+  - id: list
+    type: script
+    name: 列工单
+    run: |
+      mkdir -p decisions replies reviews
+      python3 -c 'import json,pathlib; pathlib.Path("list.json").write_text(json.dumps([{"id": p.stem} for p in sorted(pathlib.Path("tickets").glob("*.md"))]))'
+    outputs:
+      - {name: all, path: list.json, desc: 要处理的工单}
+
+  - id: handle
+    type: agent
+    name: 处理
+    forEach: {items: 'all#', parallel: 8}
+    writes: ['decisions/{{item.id}}.json', 'replies/{{item.id}}.md']
+    prompt: |
+      处理工单 {{item.id}}。先读 `rules.md`，再读 `tickets/{{item.id}}.md`、`orders/{{item.id}}.json`、`logs/{{item.id}}.txt`，照规则得出结论，写 `decisions/{{item.id}}.json` 和给客户的回复 `replies/{{item.id}}.md`。
+
+      写完运行 `python3 tools/check.py decisions {{item.id}}`，没通过就改到通过。它只查格式，不查判得对不对。
+    accept:
+      - {id: format, text: 格式和引用的原文都对得上, run: 'python3 tools/check.py decisions "$FLOWMAP_ITEM_KEY"'}
+
+  - id: review
+    type: agent
+    name: 独立复判
+    forEach: {items: 'all#', parallel: 8}
+    writes: ['reviews/{{item.id}}.json']
+    prompt: |
+      工单 {{item.id}} 已经有人判过一遍，你从头独立再判一遍。先读 `rules.md`，再读 `tickets/{{item.id}}.md`、`orders/{{item.id}}.json`、`logs/{{item.id}}.txt`。不看 `decisions/` 里的结论，也不从里面抄。
+
+      写到 `reviews/{{item.id}}.json`，不用写回复。
+
+      写完运行 `python3 tools/check.py reviews {{item.id}}`，没通过就改到通过。
+    accept:
+      - {id: format, text: 格式和引用的原文都对得上, run: 'python3 tools/check.py reviews "$FLOWMAP_ITEM_KEY"'}
+
+  - id: compare
+    type: script
+    name: 对比两遍
+    run: python3 tools/compare.py
+    outputs:
+      - {name: conflicts, path: conflicts.json, desc: 两遍不一致的工单和不一致的地方}
+
+  - id: settle
+    type: agent
+    name: 裁定
+    forEach: {items: 'conflicts#', parallel: 8}
+    writes: ['decisions/{{item.id}}.json', 'replies/{{item.id}}.md']
+    prompt: |
+      工单 {{item.id}} 判了两遍，结论不一致：{{item.diff}}
+
+      重新读 `rules.md` 和这张工单的三份材料 `tickets/{{item.id}}.md`、`orders/{{item.id}}.json`、`logs/{{item.id}}.txt`，弄清楚哪一遍对，把 `decisions/{{item.id}}.json` 和 `replies/{{item.id}}.md` 改成对的。本来就对的不用改。改完运行 `python3 tools/check.py decisions {{item.id}}`。
+    accept:
+      - {id: format, text: 格式和引用的原文都对得上, run: 'python3 tools/check.py decisions "$FLOWMAP_ITEM_KEY"'}
+
+  - id: summary
+    type: script
+    name: 汇总
+    run: python3 tools/check.py decisions && python3 tools/summary.py
+    outputs:
+      - {name: summary, path: summary.csv, desc: 每张的结论和合计}
+
+  - id: ok
+    type: human
+    name: 批准打款
+    ask: 可以照 summary.csv 打款吗？
+    show: [summary]
+
+  - id: pay
+    type: script
+    name: 打款
+    once: true
+    run: python3 tools/pay.py
+
+edges:
+  - list -> handle
+  - list -> review
+  - handle -> compare
+  - review -> compare
+  - compare -> settle
+  - settle -> summary
+  - summary -> ok
+  - ok -> pay
