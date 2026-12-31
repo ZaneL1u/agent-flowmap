@@ -27,6 +27,7 @@
     "eslint": "^10.17.0",
     "mermaid": "^11.17.2",
     "publint": "^0.3.25",
+    "subset-font": "^2.10.0",
     "tsdown": "^0.23.13",
     "typescript": "~6.0.3",
     "vitepress": "^1.6.4",

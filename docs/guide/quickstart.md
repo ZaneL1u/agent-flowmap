@@ -1,5 +1,19 @@
 # 快速上手
 
+## 让 Agent 自己装
+
+把这段话贴给你的 Agent：
+
+```text
+帮我装上 Agent Flowmap。它让你照着流程图一步一步做事，每一步都有验收标准。
+1. 运行 npm install -g @agent-flowmap/cli
+2. 在这个项目里运行 flowmap install，再用 flowmap doctor 确认装好了
+3. 运行 flowmap guide，读一遍
+最后告诉我：装了什么，还有哪几步要我自己点（比如信任 hook），以及我手上哪些技能或文档适合改成流程。
+```
+
+下面是自己动手的做法。
+
 ## 安装
 
 支持 macOS 和 Linux 的 arm64、x64，不支持 Windows（可以在 WSL 里用）。
@@ -8,15 +22,35 @@
 npm install -g @agent-flowmap/cli
 ```
 
-pnpm、bun 也可以。装下来的是编译好的可执行文件，前面有一个很薄的 Node 启动器；安装时不运行任何脚本。流程里的脚本步骤用 bash 跑，Alpine 这类默认没有的系统要先装上。
+需要 Node 18 以上，**不需要 Rust**。pnpm、bun 也可以。装下来的是编译好的可执行文件（约 5 MB），前面有一个很薄的 Node 启动器；安装时不运行任何脚本。流程里的脚本步骤用 bash 跑，Alpine 这类默认没有的系统要先装上。
 
-不想经过 Node，就从源码编译，需要 [Rust](https://rustup.rs/) 1.85 以上。装好以后是一个约 5 MB 的可执行文件，运行时不依赖 Node 或 Python。
+升级：装新版，再到项目里重新装一次技能说明。`flowmap doctor` 会告诉你哪里还是旧版。
+
+```bash
+npm install -g @agent-flowmap/cli@latest
+```
+
+```bash
+flowmap install
+```
+
+卸载：先在项目里运行 `flowmap uninstall`，去掉技能说明和 hook，再删掉命令。
+
+```bash
+npm uninstall -g @agent-flowmap/cli
+```
+
+::: details 从源码编译
+
+只有想改引擎，或者机器上没有 Node 时才需要。要先装 [Rust](https://rustup.rs/) 1.85 以上：
 
 ```bash
 git clone https://github.com/ZaneL1u/agent-flowmap.git
 cd agent-flowmap
 cargo install --path crates/flowmap
 ```
+
+:::
 
 ## 先跑一条不需要 Agent 的流程
 

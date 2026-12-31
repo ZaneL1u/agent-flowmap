@@ -20,6 +20,8 @@
 
 Agent 只需要会一件事：反复运行 `flowmap next`，照它说的做。流程有多少步、接下来是什么，它不用记。
 
+同一个模型照技能做、照流程做，实际差在哪，见[和普通技能比](/guide/compare)。
+
 ## 适合和不适合
 
 适合：
@@ -36,4 +38,4 @@ Agent 只需要会一件事：反复运行 `flowmap next`，照它说的做。�
 
 ## 现在的状态
 
-0.1 版，能用，还没有发布到包仓库。macOS 和 Linux 上跑过全部测试。命令行输出目前只有中文。做过哪些验证、还差什么，都写在[验证记录](/reference/verification)里。
+0.2 版，能用，已经发布到 npm，[装的时候](/guide/quickstart#安装)不需要 Rust。支持 macOS 和 Linux，不支持 Windows。命令行输出目前只有中文。做过哪些验证、还差什么，都写在[验证记录](/reference/verification)里。

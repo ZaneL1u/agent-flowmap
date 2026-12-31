@@ -73,6 +73,12 @@ bun run docs:dev
 flowmap render examples/bugfix.yaml -o docs/public/demo/bugfix.html
 ```
 
+首页的标题用了只含标题那些字的字体。改了标题，重新生成，不然新的字会变成系统字体：
+
+```bash
+bun docs/.vitepress/headline-font.ts
+```
+
 ## 发布 npm 包
 
 `crates/flowmap/Cargo.toml` 和 `packages/cli/package.json` 的版本要一致，不一致时拼包会报错。

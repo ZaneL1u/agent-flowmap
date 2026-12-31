@@ -31,6 +31,15 @@ export default antfu(
     },
   },
   {
+    name: 'flowmap/compare',
+    // 直接运行的脚本和页面，不会被别处引用
+    files: ['playground/compare/*.ts', 'playground/sop/*.ts', 'playground/onboarding/*.ts'],
+    rules: {
+      'antfu/no-top-level-await': 'off',
+      'no-console': 'off',
+    },
+  },
+  {
     name: 'flowmap/skill',
     // 开头 allowed-tools 里的星号是权限通配符，不是强调。自动修复会删掉空格，改变匹配范围
     files: ['crates/flowmap/src/text/SKILL.md'],

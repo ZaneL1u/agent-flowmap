@@ -11,8 +11,7 @@ Give your AI agent a flowchart. It follows it step by step, with acceptance crit
 [文档](https://zanel1u.github.io/agent-flowmap/) · [快速上手](https://zanel1u.github.io/agent-flowmap/guide/quickstart) · [实现原理](https://zanel1u.github.io/agent-flowmap/implementation/overview) · [流程格式](https://zanel1u.github.io/agent-flowmap/reference/format)
 
 [![许可证 MIT](https://img.shields.io/badge/license-MIT-1f8a4c)](LICENSE)
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-8a4fc7)
-![状态 0.1](https://img.shields.io/badge/status-0.1-c2570c)
+[![npm](https://img.shields.io/npm/v/%40agent-flowmap%2Fcli?color=c2570c)](https://www.npmjs.com/package/@agent-flowmap/cli)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/run-dark.webp">
@@ -20,6 +19,20 @@ Give your AI agent a flowchart. It follows it step by step, with acceptance crit
 </picture>
 
 </div>
+
+## 跟 AI 说，它自己装
+
+把这段话贴给 Claude Code、Codex、Cursor 或 Antigravity：
+
+```text
+帮我装上 Agent Flowmap。它让你照着流程图一步一步做事，每一步都有验收标准。
+1. 运行 npm install -g @agent-flowmap/cli
+2. 在这个项目里运行 flowmap install，再用 flowmap doctor 确认装好了
+3. 运行 flowmap guide，读一遍
+最后告诉我：装了什么，还有哪几步要我自己点（比如信任 hook），以及我手上哪些技能或文档适合改成流程。
+```
+
+想把现成的技能、文档改成流程，[文档首页](https://zanel1u.github.io/agent-flowmap/)有写好的话可以复制，也能看到[一个技能是怎么逐句改过来的](https://zanel1u.github.io/agent-flowmap/guide/create#一个例子-写发布说明)。
 
 ## 为什么
 
@@ -45,6 +58,7 @@ flowchart LR
 ## 特点
 
 - **每条标准都写明谁来验。** 引擎跑命令、执行者举证、另起一个 Agent 独立评审，或者你。没达到就带着证据回到该改的那一步。
+- **撤不回来的只做一次，有疑问的单独放一边。** 登记、付款、发通知写成 `once`，断在一半不会重做。一批里有几项拿不准，其余的接着走，最后一次问完你。
 - **进度在磁盘上。** 会话压缩、关掉重开、进程被杀，再运行一次 `flowmap next` 就能接着走。
 - **子 Agent 没交卷就想走，会被拦下。** 拦不住就重新派一个，并告诉它上一个卡在哪；连着几个都这样，就停下来问你。这一条要装 hook。
 - **换个弱一点的模型，走法不变。** 每次输出的第一行是状态，最后一行是下一条命令，不靠模型记住流程。我们拿 Haiku 和 Codex 的小模型[实际跑过](docs/reference/verification.md#真实-agent-走完整流程)。
@@ -52,17 +66,27 @@ flowchart LR
 - **确定的事不经过模型。** 脚本、HTTP 请求、检查命令由引擎直接执行。
 - **要你拍板时，Agent 直接问你。** 在 Claude Code 里弹它的选择题，在 Codex 里用它的提问方式，点一下就接着跑，不用敲命令。你的原话记在验收单里。
 - **条件分支、汇合、并行、逐项展开、打回限次**都有，写在图里，开跑前一次检查完。
-- **一个可执行文件**，约 5 MB，不用部署服务，运行时不依赖 Node 或 Python。
+- **一个可执行文件**，约 5 MB，不用部署服务。用 npm 装，不需要 Rust。
+
+## 比照着技能做好在哪
+
+同一个模型给 24 个提交写发布说明，两个小模型、每边各跑 3 次，按技能里的七句话逐句核对：八句话的技能 6 次里 0 次全做到，把要求写细之后 6 次里 5 次，做成流程也是 5 次。流程慢好几倍，多给的是独立核实、停下来等你、每条标准的依据。
+
+换成长的活，一批退款工单，用四个模型跑：DeepSeek Flash、DeepSeek V4 Pro 和 Kimi K3.1 Pro 判对的张数看不出差别；Kimi K2.7 时好时坏，照技能做 49/60，流程 59/60。要求的独立复判，四个模型里有三个照技能做时会跳过，还说做了；流程跳不过去，几张同时做也更快，但要贵两倍多到四倍多。
+
+再换成公司里那种步骤多、规则改来改去的流程，办商家入驻，从 16 步到 300 多步：Haiku 照技能做就几乎全对，用流程没有好处；Luna 照流程做，判错的从 93 步降到 50 步，但有一次流程卡住没办完，还查出引擎一个毛病，已经修了。**模型本来就稳的活，不必用它。**
+
+[漏了哪些、哪里还不行](docs/guide/compare.md)都写在文档里。填上自己的 DeepSeek、Kimi 或 Claude 的 key，也能[自己跑一遍](playground/compare/README.md)。
 
 ## 快速上手
 
-支持 macOS 和 Linux：
+支持 macOS 和 Linux，需要 Node 18 以上，不需要 Rust：
 
 ```bash
 npm install -g @agent-flowmap/cli
 ```
 
-装下来的是编译好的可执行文件，安装时不运行任何脚本。也可以[从源码编译](docs/guide/quickstart.md#安装)。
+装下来的是编译好的可执行文件，安装时不运行任何脚本。升级、卸载和从源码编译，见[快速上手](docs/guide/quickstart.md#安装)。
 
 到你的项目里，把它装进你的 Agent（两份技能说明和 hook，可以重复运行，不动你原有的配置）：
 
@@ -184,9 +208,9 @@ JSON 也认，字段一样，用 `flowmap convert` 互转。流程很大时可�
 
 ## 现在的状态
 
-0.1 版，能用，还没有发布到包仓库。
+0.2 版，能用，已经发布到 npm。
 
-- macOS 和 Linux 上通过全部测试，不支持 Windows。
+- 支持 macOS 和 Linux 的 arm64、x64，不支持 Windows。
 - 命令行输出目前只有中文。
 - hook 在 Codex 和 Antigravity 里实际跑通过。**还没实际验证**：Claude Code 里的 hook、Cursor、Kimi。
 

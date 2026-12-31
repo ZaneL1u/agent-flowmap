@@ -66,7 +66,7 @@ flowmap view <运行名>
 
 <RunViewer page="/demo/run.html" label="运行停在人工验收时的页面">
 
-停在人工验收时的样子。右边是等你决定的内容。
+停在人工验收时的样子。图的旁边是等你决定的内容。
 
 </RunViewer>
 
