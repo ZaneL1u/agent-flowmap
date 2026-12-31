@@ -206,6 +206,23 @@ impl Node {
     pub fn by(&self, by: By) -> impl Iterator<Item = &Criterion> {
         self.accept.iter().filter(move |c| c.by == by)
     }
+
+    /// 不能重复执行的步骤：写了 `once` 的，以及会改东西的 HTTP 请求。
+    pub fn single(&self) -> bool {
+        let body = |r: &Value| r.get("body").is_some();
+        let get = self
+            .request
+            .as_ref()
+            .and_then(|r| r.get("method"))
+            .and_then(Value::as_str)
+            .unwrap_or(if self.request.as_ref().is_some_and(body) {
+                "POST"
+            } else {
+                "GET"
+            });
+        self.once
+            .unwrap_or(self.kind == "http" && !get.eq_ignore_ascii_case("GET"))
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -657,7 +674,7 @@ impl Expand {
                 with: with.to_vec(),
                 auto: true,
                 prompt: (by == By::Review).then(|| {
-                    format!("验收「{what}」的成果，判断它有没有达到下面每一条标准。{goal}\n\n先假定没有达到，再找证据推翻它。每一条都自己动手核实：读成果、运行、构造边界情况。说明里写了做到不算证据；文件存在不等于内容是真的，也不等于已经接上能用。标准以外的问题，只有确实影响使用才提。")
+                    format!("验收「{what}」的成果，判断它有没有达到下面每一条标准。{goal}\n\n每一条都自己动手核实：读成果、运行、构造边界情况。说明里写了做到不算证据；文件存在不等于内容是真的，也不等于已经接上能用。\n\n判没达到，要指得出对不上的是哪一句原文、哪条命令的输出。要靠推测才成立的，再查一步，查不实就不算；只是觉得可以更好的，写进 --summary。判错了，做的人会把对的也改掉。标准以外的问题，只有确实影响使用才提。")
                 }),
                 read_only: by == By::Review,
                 verdict: by == By::Review,
@@ -1329,6 +1346,33 @@ fn lint_agent(k: &str, n: &Node, out: &mut Vec<String>) {
             ));
         }
     }
+}
+
+/// 不算错、但多半不划算或有风险的写法：想清楚了可以留着，所以 `--strict` 不管它。
+pub fn notes(g: &Graph) -> Vec<String> {
+    let names = |f: &dyn Fn(&str, &Node) -> bool| {
+        let hit = g.nodes.iter().filter(|(k, n)| f(k, n));
+        hit.map(|(k, _)| k.as_str()).collect::<Vec<_>>().join("、")
+    };
+    let mut out = vec![];
+    let each = names(&|_, n| n.kind == "agent" && n.for_each.is_some());
+    if !each.is_empty() {
+        out.push(format!(
+            "{each} 每一项都另起一个子 Agent：每个都要从头读一遍材料，还会各判各的。这一批一个 Agent 装得下，就去掉 forEach，让它整批做；一项就能占满一个 Agent、或者几项不能互相看见，才逐项派"
+        ));
+    }
+    let asked = |k: &str| {
+        let up = g.ancestors(k);
+        up.iter()
+            .any(|k| g.nodes[k].kind == "human" && !g.nodes[k].notify)
+    };
+    let blind = names(&|k, n| n.single() && !asked(k));
+    if !blind.is_empty() {
+        out.push(format!(
+            "{blind} 做了就撤不回来，前面却没有等人同意的步骤。花钱、发布、发消息这类，前面加一个 human"
+        ));
+    }
+    out
 }
 
 /// 不影响运行、但会让验收落空的写法。

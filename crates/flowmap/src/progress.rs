@@ -5,6 +5,7 @@
 use crate::brief::who_works;
 use crate::engine::graph_name;
 use crate::render::one_line;
+use crate::sched;
 use crate::spec::{Graph, Node};
 use crate::store::{Run, State, Status, epoch};
 use indexmap::IndexMap;
@@ -71,10 +72,15 @@ pub fn mark(s: Status) -> &'static str {
     }
 }
 
-/// 没通过、先记着的检查也算走过了，但不能画成通过。
+/// 没通过、先记着的检查也算走过了，但不能画成通过；还有几项没轮到的也一样。
 pub fn sign(st: &State, k: &str, s: Status) -> &'static str {
-    let held = s == Status::Ok && st.nodes[k].held.is_some();
-    mark(if held { Status::Failed } else { s })
+    let n = &st.nodes[k];
+    let part = n.items.iter().flatten().any(|(_, x)| x.parked);
+    mark(match s {
+        Status::Ok if n.held.is_some() => Status::Failed,
+        Status::Ok if part => Status::Waiting,
+        s => s,
+    })
 }
 
 fn live(s: Status) -> bool {
@@ -188,6 +194,11 @@ impl<'a> View<'a> {
         if let Some(i) = &s.items {
             let ok = i.values().filter(|x| x.status == Status::Ok).count();
             v.push(format!("{ok}/{} 项", i.len()));
+        }
+        let aside = sched::aside(self.st);
+        let n = aside.iter().filter(|(k, _)| *k == u.key).count();
+        if n > 0 {
+            v.push(format!("{n} 项有疑问，先放着"));
         }
         if s.reworks > 0 {
             v.push(format!("第 {} 遍", s.reworks + 1));
@@ -341,7 +352,7 @@ fn headline(run: &Run, st: &State, v: &View) -> String {
         Status::Ok => "走完了",
         Status::Failed => "失败",
         Status::Stopped => "已停止",
-        _ if !st.waits.is_empty() => "等你决定",
+        _ if sched::asking(st) => "等你决定",
         _ => "进行中",
     };
     let mut l = vec![word.to_string()];

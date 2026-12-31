@@ -109,6 +109,9 @@ enum Cmd {
         /// 标准以外的问题：[{"title": "…", "detail": "…"}]；文件、- 或 JSON 本身
         #[arg(long)]
         issues: Option<String>,
+        /// 做完了，但有几项拿不准，先放着，其余的往下走：[{"item": "哪一项", "question": "要用户定什么"}]
+        #[arg(long)]
+        aside: Option<String>,
         #[arg(long)]
         target: Option<String>,
     },
@@ -318,6 +321,9 @@ fn check(maps: &[PathBuf], strict: bool) -> Result<u8> {
         for (k, v) in &g.unbound() {
             println!("! {k} 依赖 {v}，运行前要接上");
         }
+        for x in spec::notes(&g) {
+            println!("! {x}");
+        }
         let w = spec::lint(&g);
         for x in &w {
             println!("? {x}");
@@ -395,11 +401,21 @@ fn go(c: Cmd) -> Result<u8> {
             route,
             accept,
             issues,
+            aside,
             target,
         } => {
-            if accept.as_deref() == Some("-") && issues.as_deref() == Some("-") {
-                return refuse("REJECTED：--accept 和 --issues 只能有一个从标准输入读");
+            let piped = [&accept, &issues, &aside];
+            if piped.iter().filter(|x| x.as_deref() == Some("-")).count() > 1 {
+                return refuse("REJECTED：--accept、--issues、--aside 只能有一个从标准输入读");
             }
+            let aside = match aside.as_deref().map(slurp).transpose()? {
+                None => vec![],
+                Some(v) => serde_json::from_value(v).map_err(|e| {
+                    Error::Refused(format!(
+                        "REJECTED：--aside 要是 [{{\"item\": …, \"question\": …}}]：{e}"
+                    ))
+                })?,
+            };
             let issues: Vec<Issue> = match issues.as_deref().map(slurp).transpose()? {
                 None => vec![],
                 Some(v) => serde_json::from_value(v).map_err(|e| {
@@ -419,6 +435,7 @@ fn go(c: Cmd) -> Result<u8> {
                     accept,
                     issues,
                     target,
+                    aside,
                 },
             ))
         }

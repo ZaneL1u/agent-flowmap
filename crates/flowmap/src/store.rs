@@ -106,6 +106,18 @@ pub struct Held {
     pub issues: Vec<Issue>,
 }
 
+/// 先放在一边的一项，用户已经答复了，还没接着做。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settled {
+    pub node: String,
+    pub item: String,
+    pub ask: String,
+    /// 没有就是“照现在做的往下走”
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
 /// 一个节点（或逐项展开后的一项）的状态。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,6 +155,9 @@ pub struct Slot {
     pub left: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keep: Vec<String>,
+    /// 前面的步骤对这一项有疑问，还没轮到它做（`status` 是 `waiting`，但等的不是它自己的问题）
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<IndexMap<String, Slot>>,
 }
@@ -234,6 +249,8 @@ pub struct State {
     pub edges: IndexMap<String, Option<bool>>,
     pub tasks: IndexMap<String, Task>,
     pub waits: IndexMap<String, Wait>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Settled>,
     pub artifacts: IndexMap<String, Artifact>,
     /// 节点（或 `节点[项]`）→ 标准 id → 结果
     pub accept: IndexMap<String, IndexMap<String, Proof>>,
@@ -254,6 +271,7 @@ impl Default for State {
             edges: IndexMap::new(),
             tasks: IndexMap::new(),
             waits: IndexMap::new(),
+            settled: vec![],
             artifacts: IndexMap::new(),
             accept: IndexMap::new(),
             count: IndexMap::new(),

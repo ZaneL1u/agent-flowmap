@@ -1000,3 +1000,23 @@ fn warnings_reach_the_user() {
         "{o}"
     );
 }
+
+#[test]
+fn a_list_that_shrinks_after_rework_still_submits() {
+    let t = T::new();
+    let r = t.go(
+        json!([
+            sh("fix", r#"[ -f l.json ] && echo '[{"id":"b"}]' > l.json || echo '[{"id":"a"},{"id":"b"}]' > l.json"#, json!({"outputs": [{"name": "l", "path": "l.json"}]})),
+            agent("audit", json!({"forEach": {"items": "l"}, "writes": ["{{item.id}}.txt"], "outputs": []})),
+            sh("gate", r#"[ -f once ] && exit 0; touch once; echo '{"outcome":"rework","issues":[{"title":"再来"}]}' > "$FLOWMAP_RESULT_FILE""#, json!({"rejectTo": ["fix"]})),
+        ]),
+        json!(["fix -> audit", "audit -> gate"]),
+    );
+    for _ in 0..2 {
+        for x in r.next().tasks {
+            r.put(if x.contains("[a]") { "a.txt" } else { "b.txt" }, &x);
+            ok(r.submit(&x, &[]));
+        }
+    }
+    assert_eq!(r.next().status, "ok");
+}

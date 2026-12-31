@@ -9,6 +9,9 @@ use indexmap::IndexMap;
 use serde_json::Value;
 use std::collections::HashSet;
 
+/// 等待的一种：这一步做完了，只是其中一项有疑问。不挡住其余的项。
+pub const ASIDE: &str = "aside";
+
 pub fn init(g: &Graph) -> State {
     State {
         nodes: g
@@ -57,16 +60,46 @@ pub fn skip_dead(g: &Graph, st: &mut State) {
     }
 }
 
+/// 先放在一边等用户答复的：(哪一步提的, 哪一项)。答复了还没接着做的也算。
+pub fn aside(st: &State) -> Vec<(&str, &str)> {
+    let wait = st.waits.values().filter(|w| w.kind == ASIDE);
+    wait.map(|w| (w.node.as_str(), w.item.as_deref().unwrap_or("")))
+        .chain(st.settled.iter().map(|s| (s.node.as_str(), &*s.item)))
+        .collect()
+}
+
+/// 该问先放着的那几项了：能往前走的都走完了。
+pub fn idle(st: &State) -> bool {
+    !st.nodes.values().any(|n| n.status == Status::Running)
+}
+
+/// 现在有没有要问用户的。先放着的几项不急，等别的都走不动了再一起问。
+pub fn asking(st: &State) -> bool {
+    st.waits.values().any(|w| w.kind != ASIDE || idle(st))
+}
+
 pub fn ready(g: &Graph, st: &State) -> Vec<String> {
+    // 有几项先放着的时候，后面只有逐项做的步骤能先做别的项；整批一起做的要等
+    let part: HashSet<String> = aside(st)
+        .iter()
+        .flat_map(|(k, _)| g.descendants(k))
+        .collect();
+    let split =
+        |n: &crate::spec::Node| n.for_each.is_some() || matches!(&*n.kind, "enter" | "leave");
     // 有检查没通过、先记着的时候，后面只放同样写了 `gather` 的检查过去
     let held = st.nodes.iter().filter(|(_, n)| n.held.is_some());
     let shut: HashSet<String> = held.flat_map(|(k, _)| g.descendants(k)).collect();
+    // 失败了的步骤，后面不能再走：对先放着的问题选了终止时，后面的路已经开了
+    let lost = st.nodes.iter().filter(|(_, n)| n.status == Status::Failed);
+    let dead: HashSet<String> = lost.flat_map(|(k, _)| g.descendants(k)).collect();
     g.nodes
         .iter()
         .filter(|(k, n)| {
             st.nodes[*k].status == Status::Pending
                 && join(g, st, k) == Some(true)
                 && (n.gather || !shut.contains(*k))
+                && !dead.contains(*k)
+                && (split(n) || !part.contains(*k))
         })
         .map(|(k, _)| k.clone())
         .collect()
@@ -204,7 +237,11 @@ pub fn verdict(g: &Graph, st: &State) -> Status {
         Status::Running
     } else if has(Status::Waiting) {
         Status::Waiting
-    } else if has(Status::Failed) || has(Status::Pending) {
+    } else if has(Status::Failed) {
+        Status::Failed
+    } else if !aside(st).is_empty() {
+        Status::Waiting
+    } else if has(Status::Pending) {
         Status::Failed
     } else if g
         .nodes

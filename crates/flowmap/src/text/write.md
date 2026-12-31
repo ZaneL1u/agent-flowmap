@@ -66,7 +66,8 @@ nodes:
       - id: translate
         type: agent
         name: 翻一篇
-        # 清单里一项一个任务；item 的 key、id、name 会用来区分各项
+        # 清单里一项一个任务；item 的 key、id、name 会用来区分各项。
+        # 这里一篇就很长，才一篇派一个 Agent。总共不长的，去掉 forEach，让一个 Agent 全翻完
         forEach: {items: 'files#', parallel: 3}
         reads: [files, terms]
         rejectTo: [glossary]
@@ -106,7 +107,9 @@ nodes:
 
 `schema` 只支持：`type` `required` `properties` `items` `enum` `const` `minItems` `maxItems` `minLength` `maxLength` `pattern` `minimum` `maximum` `additionalProperties` `title` `description` `default` `examples`。
 
-`forEach` 的 `items` 写「产物名#JSON 指针」，指到一个数组（数组就在最外层时写 `files#`），也可以是 `inputs#/pages`。每项是对象时要有不重复的 `key`、`id` 或 `name`；是一句文字时用 `{{item.value}}` 取。
+`forEach` 的 `items` 写「产物名#JSON 指针」，指到一个数组（数组就在最外层时写 `files#`），也可以是 `inputs#/pages`。每项是对象时要有不重复的 `key`、`id` 或 `name`；是一句文字时用 `{{item.value}}` 取。写在 `script` 上，一项跑一次脚本；写在 `agent` 上，一项派一个子 Agent，只有一项就能占满一个 Agent 时才这样写。
+
+**有几项要问用户时，其余的不停。** 整批做的 Agent 交卷时用 `--aside` 写清哪几项拿不准；逐项派的，那一项用 `--outcome human` 问。后面写了 `forEach` 的步骤先做别的项，走到整批一起做的步骤之前，引擎把问题一次问完，答复后只补做这几项，做过的（包括 `once`）不重做。靠 `key` 对上是哪一项，所以前后清单的 `key` 要一致；对不上的，整步都等。
 
 后面连着几项检查、都退回同一步时，给每项写 `gather: true`：没通过的先记着，把其余几项也查完，问题合在一起退回一次。不写的话，第一项没通过就立刻退回，后面几项的问题要等下一轮才看得到，返工次数也跟着用掉。有问题记着的时候，没写 `gather` 的步骤不会往下跑，所以提交、发布这类步骤不要写。前一项没通过、后一项就没法查的（编译不过就没法跑测试），前一项不要写。
 
@@ -142,7 +145,7 @@ edges:
 - `warnings`：通过了，但有几件事要让用户知道，写成字符串数组，例如 `["端到端测试没跑：缺浏览器"]`。下一次问用户时和流程走完时都会列出来。没做成的检查不要只写进日志。
 - 问过用户以后，这个脚本会重跑，答复在 `$FLOWMAP_ANSWER`；问过几次就按先后用空行隔开。
 
-脚本拿得到的环境变量：`FLOWMAP_FLOW_DIR`（流程文件所在目录）、`FLOWMAP_INPUT_<大写名字>`、`FLOWMAP_INPUTS`（全部输入的 JSON 文件）、`FLOWMAP_ARTIFACTS`（JSON 文件：产物名 → 存档路径）、`FLOWMAP_ITEM` `FLOWMAP_ITEM_KEY`（`forEach` 的这一项）、`FLOWMAP_WORKSPACE`、`FLOWMAP_RESULT_FILE`。`accept` 里的 `run` 也能用。
+脚本拿得到的环境变量：`FLOWMAP_FLOW_DIR`（流程文件所在目录）、`FLOWMAP_INPUT_<大写名字>`、`FLOWMAP_INPUTS`（全部输入的 JSON 文件）、`FLOWMAP_ARTIFACTS`（JSON 文件：产物名 → 存档路径）、`FLOWMAP_ITEM` `FLOWMAP_ITEM_KEY`（`forEach` 的这一项）、`FLOWMAP_WORKSPACE`、`FLOWMAP_RESULT_FILE`。`accept` 里的 `run` 也能用，另有 `FLOWMAP_ASIDE`：先放一边的几项，一行一个，检查时可以放过它们。
 
 脚本和 `accept` 里的 `run` 都在工作目录（`-w`）里执行。退回后脚本会重跑，所以同样的输入跑两次，结果要一样：先去掉上次写的再写，不要越加越多。
 

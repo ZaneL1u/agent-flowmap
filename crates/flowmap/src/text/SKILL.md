@@ -18,7 +18,7 @@ allowed-tools: Bash(flowmap next *) Bash(flowmap list) Bash(flowmap schema *) Ba
 2. 必填的输入用户没说就问，不要编。
 3. `flowmap start <名字或文件> -i 键=值 -w <工作目录>`
 
-终端说找不到 `flowmap` 时，先试 `~/.cargo/bin/flowmap`；还没有就告诉用户装一下，然后停下。不要自己读流程文件照着做：那样没有验收，也没有记录。
+终端说找不到 `flowmap` 时，告诉用户运行 `npm install -g @agent-flowmap/cli` 装一下（不需要 Rust），然后停下。不要自己读流程文件照着做：那样没有验收，也没有记录。
 
 用户说「继续」、会话被压缩过、或者你不确定做到哪了：直接运行 `flowmap next`，它随时可以重复运行。
 

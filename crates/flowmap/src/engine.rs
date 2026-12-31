@@ -6,12 +6,12 @@ use crate::brief;
 use crate::driver;
 use crate::error::{Error, Result, refuse};
 use crate::host;
-use crate::sched;
+use crate::sched::{self, ASIDE};
 use crate::schema;
 use crate::spec::{By, Criterion, Graph, Node, load};
 use crate::store::{
-    Feedback, Held, Issue, Meta, Proof, Run, Slot, State, Status, Task, Wait, all_runs, dump,
-    epoch, home, now, slug, task_slug, write,
+    Feedback, Held, Issue, Meta, Proof, Run, Settled, Slot, State, Status, Task, Wait, all_runs,
+    dump, epoch, home, now, slug, task_slug, write,
 };
 use crate::tpl::{artifacts, deep, render, text};
 use crate::turn;
@@ -265,6 +265,11 @@ pub fn item_value(run: &Run, key: &str, item: Option<&str>) -> Result<Option<Val
     }))
 }
 
+/// 这一项已经不在单子上了（`item_value` 只剩下 `key` 和空的 `value`）。
+fn gone(v: &Value) -> bool {
+    v.get("value").is_some_and(Value::is_null)
+}
+
 /// 这个节点能改哪些路径；`None` 表示没限制。
 pub fn allowed(node: &Node, ctx: &Value) -> Result<Option<Vec<String>>> {
     if !node.read_only && node.writes.is_none() {
@@ -275,7 +280,10 @@ pub fn allowed(node: &Node, ctx: &Value) -> Result<Option<Vec<String>>> {
         .iter()
         .flatten()
         .chain(node.outputs.iter().map(|o| &o.path));
-    w.map(|x| render(x, ctx)).collect::<Result<_>>().map(Some)
+    // 产物路径多半也写在 writes 里，同一条只留一遍
+    w.map(|x| render(x, ctx))
+        .collect::<Result<indexmap::IndexSet<_>>>()
+        .map(|v| Some(v.into_iter().collect()))
 }
 
 // ---------------------------------------------------------------------------
@@ -327,6 +335,27 @@ fn new_task(st: &mut State, key: &str, kind: &str, item: Option<&str>) -> String
     st.tasks.insert(tid.clone(), t);
     st.event("task.issued", json!({"task": tid, "type": kind}));
     tid
+}
+
+/// 打回和补做都是接着上一轮改，上一轮做好、这次用不着动的文件仍然算数。
+fn fresh(st: &State, t: &Task) -> work::Fresh {
+    let ns = &st.nodes[&t.node];
+    let slot = t.item.as_ref().and_then(|i| ns.items.as_ref()?.get(i));
+    let back = slot
+        .and_then(|s| s.feedback.as_ref())
+        .or(ns.feedback.as_ref());
+    let same = |x: &&Task| x.node == t.node && x.item == t.item;
+    work::Fresh {
+        first: if back.is_some() {
+            let all = st.tasks.values().filter(same);
+            all.map(|x| x.issued).fold(t.issued, f64::min)
+        } else {
+            t.issued
+        },
+        now: t.issued,
+        // 补做的反馈不是哪个节点打回来的
+        touch: back.is_none_or(|f| !f.from.is_empty()),
+    }
 }
 
 /// 往上找离得最近的产物。人工步骤没写给用户看什么时用它：光问“可以吗”，用户不知道要看哪个文件。
@@ -413,8 +442,30 @@ pub fn begin(run: &Run, st: &mut State, key: &str) -> Result<Vec<String>> {
         }
     };
     let mut slot = slot;
-    ns.items = Some(items.keys().map(|k| (k.clone(), slot(k))).collect());
-    if items.is_empty() {
+    let mut slots: IndexMap<String, Slot> = items.keys().map(|k| (k.clone(), slot(k))).collect();
+    // 自己提过问、单子上已经没有的项，不用再问
+    st.waits.retain(|_, w| {
+        w.kind != ASIDE || w.node != key || w.item.as_ref().is_some_and(|i| items.contains_key(i))
+    });
+    st.settled
+        .retain(|s| s.node != key || items.contains_key(&s.item));
+    let up = g.ancestors(key);
+    let (own, above): (Vec<_>, Vec<_>) = sched::aside(st)
+        .into_iter()
+        .filter(|(n, _)| *n == key || up.contains(*n))
+        .partition(|(n, _)| *n == key);
+    // 前面放着的项在这张单子上对不上号，就分不清哪几项能先做，整步都等
+    let all = above.iter().any(|(_, i)| !items.contains_key(*i));
+    for (k, x) in &mut slots {
+        let mine = own.iter().any(|(_, i)| i == k);
+        let parked = !mine && (all || above.iter().any(|(_, i)| i == k));
+        if x.status == Status::Pending && (mine || parked) {
+            (x.status, x.parked) = (Status::Waiting, parked);
+        }
+    }
+    let none = !slots.values().any(|x| x.status == Status::Pending);
+    st.nodes[key].items = Some(slots);
+    if none {
         settle_items(run, st, key);
     }
     Ok(vec![])
@@ -477,17 +528,12 @@ pub fn hold(
     reason: String,
     extra: Wait,
 ) {
-    let c = loop {
-        let c = code();
-        if !st.waits.contains_key(&c) {
-            break c;
-        }
-    };
     let acts: &[&str] = match kind {
         "approval" => &["approve", "reject", "stop"],
         "rework_limit" => &["continue", "approve", "stop"],
         "question" => &["answer", "stop"],
         "script_question" => &["answer", "approve", "reject", "stop"],
+        ASIDE => &["answer", "approve", "stop"],
         _ => &["approve", "retry", "reject", "stop"],
     };
     let can = !run.g().nodes[key].reject_to.is_empty();
@@ -496,6 +542,12 @@ pub fn hold(
         .filter(|a| **a != "reject" || can)
         .map(std::string::ToString::to_string)
         .collect();
+    let c = loop {
+        let c = code();
+        if !st.waits.contains_key(&c) {
+            break c;
+        }
+    };
     st.event(
         "human.waiting",
         json!({"node": key, "item": item, "kind": kind, "code": c, "reason": reason}),
@@ -512,15 +564,12 @@ pub fn hold(
             ..extra
         },
     );
+    if kind == ASIDE {
+        return;
+    }
     st.slot(key, item).status = Status::Waiting;
-    let ns = &mut st.nodes[key];
-    let busy = ns
-        .items
-        .iter()
-        .flatten()
-        .any(|(_, x)| matches!(x.status, Status::Running | Status::Pending));
-    if item.is_some() && !busy {
-        ns.status = Status::Waiting;
+    if item.is_some() {
+        settle_items(run, st, key);
     }
 }
 
@@ -537,7 +586,9 @@ fn void(st: &mut State, keys: &HashSet<String>) {
     for t in gone {
         st.event("task.void", json!({"task": t}));
     }
-    st.waits.retain(|_, w| !keys.contains(&w.node));
+    // 先放着的问题不因为返工就不问了；真不用问的，由那一步自己去掉
+    st.waits
+        .retain(|_, w| w.kind == ASIDE || !keys.contains(&w.node));
     st.artifacts.retain(|_, a| !keys.contains(&a.node));
     st.accept
         .retain(|k, _| !keys.contains(k.split('[').next().unwrap_or(k)));
@@ -620,6 +671,104 @@ fn gathered(g: &Graph, st: &State) -> (Vec<String>, String, Vec<Issue>) {
     (by, target, issues)
 }
 
+/// 这些步骤重来。`keep` 里写了的步骤，点到的项不重做，产物和验收结果继续有效。
+fn redo(g: &Graph, st: &mut State, keys: &HashSet<String>, mut keep: HashMap<String, Vec<String>>) {
+    let kept = |n: &str, i: &str| keep.get(n).is_some_and(|v| v.iter().any(|x| x == i));
+    let art: Vec<_> = st
+        .artifacts
+        .iter()
+        .filter(|(_, a)| {
+            let item = st.tasks.get(&a.task).and_then(|t| t.item.as_ref());
+            item.is_some_and(|i| kept(&a.node, i))
+        })
+        .map(|(k, a)| (k.clone(), a.clone()))
+        .collect();
+    let acc: Vec<_> = keep
+        .iter()
+        .flat_map(|(n, v)| v.iter().map(move |i| format!("{n}[{i}]")))
+        .filter_map(|at| st.accept.get_key_value(&at))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    void(st, keys);
+    st.artifacts.extend(art);
+    st.accept.extend(acc);
+    sched::reset(g, st, keys);
+    for k in keys {
+        let n = &mut st.nodes[k];
+        let keep = keep.remove(k);
+        *n = Slot {
+            reworks: n.reworks,
+            started: n.started.take(),
+            items: n.items.take().filter(|_| keep.is_some()),
+            answer: n.answer.take(),
+            past: std::mem::take(&mut n.past),
+            keep: keep.unwrap_or_default(),
+            ..Slot::default()
+        };
+    }
+}
+
+/// 先放着的几项都有答复了：只补做它们，做完的项不动。还有没做完的就先等着，返回 `false`。
+pub fn pick_up(run: &Run, st: &mut State) -> bool {
+    let g = run.g();
+    if st.settled.is_empty() || st.waits.values().any(|w| w.kind == ASIDE) {
+        return false;
+    }
+    let mut keys = HashSet::new();
+    for s in &st.settled {
+        keys.extend(g.descendants(&s.node));
+        if s.answer.is_some() {
+            keys.insert(s.node.clone());
+        }
+    }
+    let busy = |s: Status| matches!(s, Status::Running | Status::Waiting | Status::Failed);
+    if keys.iter().any(|k| busy(st.nodes[k].status))
+        || st
+            .settled
+            .iter()
+            .any(|s| st.nodes[&s.node].status != Status::Ok)
+    {
+        return false;
+    }
+    let done = |x: &IndexMap<String, Slot>| {
+        let ok = x.iter().filter(|(_, x)| x.status == Status::Ok);
+        ok.map(|(i, _)| i.clone()).collect()
+    };
+    let keep = keys
+        .iter()
+        .filter_map(|k| Some((k.clone(), done(st.nodes[k].items.as_ref()?))))
+        .collect();
+    redo(g, st, &keys, keep);
+    let mut back: IndexMap<String, Vec<Issue>> = IndexMap::new();
+    for s in std::mem::take(&mut st.settled) {
+        let Some(said) = &s.answer else { continue };
+        let add = |a: &mut Option<String>, t: String| {
+            *a = Some(a.take().map_or(t.clone(), |a| format!("{a}\n\n{t}")));
+        };
+        if g.nodes[&s.node].for_each.is_some() {
+            add(&mut st.slot(&s.node, Some(&s.item)).answer, said.clone());
+            continue;
+        }
+        add(&mut st.nodes[&s.node].answer, format!("{}：{said}", s.item));
+        back.entry(s.node).or_default().push(Issue::new(
+            format!("{}（{}）", s.item, s.ask),
+            format!("用户答复：{said}"),
+        ));
+    }
+    for (k, issues) in back {
+        let f = Feedback {
+            by: "先放着的几项用户答复了，只改它们，别的项不要动".into(),
+            from: String::new(),
+            issues,
+        };
+        let n = &mut st.nodes[&k];
+        n.past.push(f.clone());
+        n.feedback = Some(f);
+    }
+    st.event("aside.resumed", json!({"reset": keys}));
+    true
+}
+
 /// 打回：目标和受影响的下游重来，问题写进返工者的任务书。`by` 有几个，就是几项检查合在一起打回。
 pub fn rework(
     run: &Run,
@@ -680,39 +829,7 @@ pub fn rework(
             .map(|(k, _)| k.clone())
             .collect();
     }
-    let art: Vec<_> = st
-        .artifacts
-        .iter()
-        .filter(|(_, a)| {
-            a.node == target
-                && st.tasks[&a.task]
-                    .item
-                    .as_ref()
-                    .is_some_and(|i| keep.contains(i))
-        })
-        .map(|(k, a)| (k.clone(), a.clone()))
-        .collect();
-    let acc: Vec<_> = keep
-        .iter()
-        .filter_map(|i| st.accept.get_key_value(&format!("{target}[{i}]")))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    void(st, &keys);
-    st.artifacts.extend(art);
-    st.accept.extend(acc);
-    sched::reset(g, st, &keys);
-    for k in &keys {
-        let n = &mut st.nodes[k];
-        *n = Slot {
-            reworks: n.reworks,
-            started: n.started.take(),
-            items: n.items.take().filter(|_| k == target),
-            answer: n.answer.take(),
-            past: std::mem::take(&mut n.past),
-            ..Slot::default()
-        };
-    }
-    st.nodes[target].keep = keep;
+    redo(g, st, &keys, HashMap::from([(target.to_string(), keep)]));
     // 不同问题可能归不同的步骤改：各自写进各自的任务书
     let mut split: IndexMap<String, Vec<Issue>> = IndexMap::from([(target.to_string(), vec![])]);
     for i in &issues {
@@ -766,11 +883,31 @@ fn settle_items(run: &Run, st: &mut State, key: &str) {
     if has(Status::Running) || has(Status::Pending) {
         return;
     }
-    if has(Status::Waiting) {
-        ns.status = Status::Waiting;
-        return;
-    }
     let bad = has(Status::Failed);
+    let own: Vec<String> = items
+        .iter()
+        .filter(|(_, x)| x.status == Status::Waiting && !x.parked)
+        .map(|(k, _)| k.clone())
+        .collect();
+    if !own.is_empty() {
+        // 只是几项要问用户，后面又有逐项做的步骤：问题先放着，其余的项接着往下走
+        let g = run.g();
+        let clean = !bad && items.values().all(|x| x.back.is_empty());
+        let on = g
+            .descendants(key)
+            .iter()
+            .any(|k| g.nodes[k].for_each.is_some());
+        let asked = |w: &Wait| w.node == key && w.item.as_ref().is_some_and(|i| own.contains(i));
+        let soft = |w: &Wait| w.kind == "question" || w.kind == ASIDE;
+        let easy = st.waits.values().filter(|w| asked(w)).all(soft);
+        if !(clean && on && easy && sched::labels(g, key).is_empty()) {
+            ns.status = Status::Waiting;
+            return;
+        }
+        for w in st.waits.values_mut().filter(|w| asked(w)) {
+            w.kind = ASIDE.into();
+        }
+    }
     let back: Vec<Issue> = items
         .values_mut()
         .flat_map(|x| std::mem::take(&mut x.back))
@@ -791,7 +928,11 @@ fn settle_items(run: &Run, st: &mut State, key: &str) {
         let mut routes: Vec<String> = items.values().flat_map(|x| x.routes.clone()).collect();
         routes.sort();
         routes.dedup();
-        let s = format!("{} 项全部完成", items.len());
+        let ok = items.values().filter(|x| x.status == Status::Ok).count();
+        let s = match items.len() - ok {
+            0 => format!("{ok} 项全部完成"),
+            n => format!("{ok} 项完成，{n} 项先放着，等用户答复"),
+        };
         finish_ok(run, st, key, routes, s);
     }
 }
@@ -828,6 +969,13 @@ pub fn leftover<'a>(g: &'a Graph, st: &'a State, before: Option<&str>) -> Vec<(&
         .collect()
 }
 
+/// 有疑问、先放在一边的一项。
+#[derive(Clone, Debug, Deserialize)]
+pub struct Aside {
+    pub item: String,
+    pub question: String,
+}
+
 /// 一个任务的结果。
 #[derive(Default)]
 pub struct Done {
@@ -838,6 +986,8 @@ pub struct Done {
     pub target: Option<String>,
     /// 通过了，但还没解决、要让用户知道的事
     pub left: Vec<String>,
+    /// 做完了，但这几项有疑问：先放着，其余的往下走
+    pub aside: Vec<Aside>,
     /// 重试也没用
     pub fatal: bool,
     pub proofs: Vec<(String, bool, By, String)>,
@@ -1029,6 +1179,15 @@ pub fn apply(run: &Run, st: &mut State, tid: &str, mut r: Done, ctx: &Value) -> 
         s.trouble = None;
         settle_items(run, st, &key);
     } else {
+        for a in r.aside {
+            // 返工时又提了同一项，以新的问法为准
+            let same = |n: &str, i: Option<&str>| n == key && i == Some(a.item.as_str());
+            st.waits
+                .retain(|_, w| w.kind != ASIDE || !same(&w.node, w.item.as_deref()));
+            st.settled.retain(|s| !same(&s.node, Some(&s.item)));
+            let q = a.question.trim().into();
+            hold(run, st, &key, Some(&a.item), ASIDE, q, Wait::default());
+        }
         finish_ok(run, st, &key, r.routes, brief);
     }
     Ok(())
@@ -1099,6 +1258,41 @@ pub struct Submit {
     pub accept: Option<Value>,
     pub issues: Vec<Issue>,
     pub target: Option<String>,
+    pub aside: Vec<Aside>,
+}
+
+/// 先放着的项写得对不对：能不能放，点到的项在不在后面要用的单子上。
+fn check_aside(run: &Run, st: &State, key: &str, item: Option<&str>, s: &Submit) -> Vec<String> {
+    let (g, node) = (run.g(), &run.g().nodes[key]);
+    if s.aside.is_empty() {
+        return vec![];
+    }
+    if s.outcome != "pass" || node.verdict {
+        return vec!["--aside 只能和正常交卷（--outcome pass）一起用，评审步骤不能用".into()];
+    }
+    if item.is_some() {
+        return vec!["这个任务只有一项，有疑问就用 --outcome human 问，别的项不受影响".into()];
+    }
+    let mut bad = vec![];
+    let lists: Vec<IndexMap<String, Value>> = g
+        .descendants(key)
+        .iter()
+        .filter_map(|k| Some((&g.nodes[k], g.nodes[k].for_each.as_ref()?)))
+        .filter_map(|(n, f)| items_of(run, st, n, &f.items).ok())
+        .collect();
+    for a in &s.aside {
+        if a.item.trim().is_empty() || a.question.trim().chars().count() < 6 {
+            bad.push("--aside 每条都要写 item（哪一项）和 question（要用户定什么）".into());
+        } else if !lists.is_empty() && !lists.iter().any(|l| l.contains_key(&a.item)) {
+            let some: Vec<&str> = lists[0].keys().take(8).map(String::as_str).collect();
+            bad.push(format!(
+                "--aside 里没有叫 {} 的项，照单子上的写，例如：{}",
+                a.item,
+                some.join("、")
+            ));
+        }
+    }
+    bad
 }
 
 pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
@@ -1131,6 +1325,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
     if s.summary.trim().is_empty() {
         bad.push("--summary 不能为空".into());
     }
+    bad.extend(check_aside(run, &st, key, item, &s));
     match s.outcome.as_str() {
         "human" => {}
         "pass" | "rework" => {
@@ -1181,7 +1376,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
             }
             bad.extend(check_writes(run, &st, tid, node, &ctx)?);
             if s.issues.is_empty() {
-                bad.extend(work::check_outputs(run, node, &ctx, Some(t.issued))?);
+                bad.extend(work::check_outputs(run, node, &ctx, Some(fresh(&st, t)))?);
             }
             if bad.is_empty() && s.issues.is_empty() && item.is_none() {
                 let fresh: HashMap<&str, PathBuf> = work::paths(run, node, &ctx)?
@@ -1204,7 +1399,9 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
             }
             if bad.is_empty() && !refute {
                 // 前面都合格了才花时间跑命令
-                let (ran, failed) = run_checks(run, tid, node, &ctx, HashMap::new())?;
+                let names: Vec<&str> = s.aside.iter().map(|a| a.item.as_str()).collect();
+                let env = HashMap::from([("FLOWMAP_ASIDE".to_string(), names.join("\n"))]);
+                let (ran, failed) = run_checks(run, tid, node, &ctx, env)?;
                 proofs.extend(ran);
                 if node.verdict {
                     s.issues.extend(failed);
@@ -1239,6 +1436,7 @@ pub fn submit(run: &Run, tid: &str, mut s: Submit) -> Result<String> {
                 issues: s.issues,
                 target: s.target,
                 left: vec![],
+                aside: s.aside,
                 fatal: false,
                 proofs,
             };
@@ -1383,17 +1581,21 @@ fn check_writes(run: &Run, st: &State, tid: &str, node: &Node, ctx: &Value) -> R
     };
     let (own, since) = (ok.clone(), st.tasks[tid].issued);
     for (other, t) in &st.tasks {
-        // 同一时间段里别的任务也可能在写，它们允许写的不算在我头上
-        if other == tid || t.ended.unwrap_or(f64::MAX) < since {
+        // 同一时间段里别的任务也可能在写，它们允许写的不算在我头上。
+        // 同一组里做完的那几项也一样：交完卷又回头改一下自己的，后派的会看成是自己多出来的，又还原不了
+        let sibling = t.node == st.tasks[tid].node && t.item != st.tasks[tid].item;
+        if other == tid || !sibling && t.ended.unwrap_or(f64::MAX) < since {
             continue;
         }
         let n = &run.g().nodes[&t.node];
+        // 打回以后重新列的单子可能变短。已经不在单子上的，这一轮开始前就做完了，它的路径也填不出来
+        let item = item_value(run, &t.node, t.item.as_deref())?;
+        if t.item.is_some() && item.as_ref().is_some_and(gone) {
+            continue;
+        }
         match n.kind.as_str() {
             "script" => return Ok(vec![]), // 有脚本同时在跑，分不清是谁改的，不冤枉人
-            "agent" => match allowed(
-                n,
-                &ctx_of(run, n, item_value(run, &t.node, t.item.as_deref())?)?,
-            )? {
+            "agent" => match allowed(n, &ctx_of(run, n, item)?)? {
                 None => return Ok(vec![]),
                 Some(a) => ok.extend(a),
             },
@@ -1561,6 +1763,22 @@ pub fn decide(run: &Run, code: &str, d: &Decision) -> Result<String> {
             "human.decided",
             json!({"node": key, "item": item, "action": d.action, "text": said, "via": d.via}),
         );
+        if w.kind == ASIDE {
+            if d.action == "stop" {
+                st.waits.retain(|_, w| w.kind != ASIDE);
+                st.settled.clear();
+                fail(st, key, format!("用户终止：{said}"));
+            } else {
+                st.settled.push(Settled {
+                    node: key.into(),
+                    item: item.unwrap_or_default().into(),
+                    ask: w.reason.clone(),
+                    answer: (d.action == "answer").then(|| said.to_string()),
+                });
+            }
+            st.status = Status::Running;
+            return Ok(node.name.clone());
+        }
         match d.action {
             "approve" => {
                 let who = if d.via == "agent" {
@@ -1682,6 +1900,8 @@ pub fn retry(run: &Run, key: &str) -> Result<String> {
         let mut keys = g.descendants(key);
         keys.insert(key.into());
         void(st, &keys);
+        st.waits.retain(|_, w| !keys.contains(&w.node));
+        st.settled.retain(|s| !keys.contains(&s.node));
         sched::reset(g, st, &keys);
         for k in &keys {
             let n = &mut st.nodes[k];
