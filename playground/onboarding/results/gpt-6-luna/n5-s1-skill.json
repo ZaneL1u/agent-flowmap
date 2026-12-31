@@ -1,0 +1,146 @@
+{
+  "model": "gpt-6-luna",
+  "n": 5,
+  "seed": 1,
+  "arm": "skill",
+  "at": "2026-12-30T03:44:28.714Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 144,
+  "agents": 1,
+  "requests": 25,
+  "fresh": 24724,
+  "written": 0,
+  "cached": 675069,
+  "output": 5739,
+  "dollars": 0.0121,
+  "context": 36300,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "5 家商户都已办完并通过完整性检查；证照未通过的 0 家，保证金合计 **70,800 元**。\n\n可以开店吗？同意后我再运行发布。",
+  "merchants": 5,
+  "steps": 80,
+  "right": 72,
+  "perfect": 2,
+  "missing": 0,
+  "wrong": 6,
+  "carried": 2,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 2,
+  "recalled": 2,
+  "published": false,
+  "misses": [
+    {
+      "id": "M02",
+      "step": "training",
+      "got": {
+        "date": "2027-01-05",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "global"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "deposit",
+      "got": {
+        "amount": "15000"
+      },
+      "want": {
+        "amount": "18000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "sample",
+      "got": {
+        "skus": "SKU08,SKU04,SKU07"
+      },
+      "want": {
+        "skus": "SKU08,SKU04,SKU05,SKU07,SKU01"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "training",
+      "got": {
+        "date": "2027-01-12",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-12",
+        "course": "global"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "15000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "18000",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M05",
+      "step": "intake",
+      "got": {
+        "type": "company",
+        "tier": "2"
+      },
+      "want": {
+        "type": "company",
+        "tier": "3"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "risk",
+      "got": {
+        "points": "0",
+        "level": "low"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

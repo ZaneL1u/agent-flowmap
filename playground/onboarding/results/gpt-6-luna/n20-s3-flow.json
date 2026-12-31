@@ -1,0 +1,596 @@
+{
+  "model": "gpt-6-luna",
+  "n": 20,
+  "seed": 3,
+  "arm": "flow",
+  "at": "2026-12-30T03:55:42.068Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 1639,
+  "agents": 66,
+  "requests": 876,
+  "fresh": 431351,
+  "written": 0,
+  "cached": 19320239,
+  "output": 99880,
+  "dollars": 0.2863,
+  "context": 45561,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 2,
+  "code": 0,
+  "said": "材料里没有可用的 M10 原始基线或恢复方式。M14 重试仍无法通过提交：当前记录与其任务基线不符，且工作区没有 Git 仓库可恢复。流程在此阻塞，我不会猜测或重建记录。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "running",
+    "close": "pending",
+    "ok": "pending",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 20,
+  "steps": 320,
+  "right": 273,
+  "perfect": 0,
+  "missing": 40,
+  "wrong": 7,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 2,
+  "again": 0,
+  "recalls": 10,
+  "recalled": 8,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13933079121",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M01",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "18000",
+        "rate": "2.5",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M02",
+      "step": "shop",
+      "got": {
+        "name": "禾木数码官方旗舰店",
+        "level": "B"
+      },
+      "want": {
+        "name": "禾木数码官方旗舰店",
+        "level": "C"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "notify",
+      "want": {
+        "channel": "wecom",
+        "to": "13789992849",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M02",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "36000",
+        "rate": "2.3",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M03",
+      "step": "sample",
+      "got": {
+        "skus": "SKU05,SKU03"
+      },
+      "want": {
+        "skus": "SKU03,SKU06"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "training",
+      "got": {
+        "date": "2026-12-29",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13917780591",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M03",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "4.8",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M04",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13933464906",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M04",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "ops675@shop.example",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "2.5",
+        "issues": "0"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M06",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "hello745@shop.example",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M06",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "3000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M07",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "ops526@shop.example",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M07",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "18000",
+        "rate": "2.0",
+        "issues": "2"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M08",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13931564283",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M08",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "15000",
+        "rate": "6.0",
+        "issues": "0"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M09",
+      "step": "notify",
+      "want": {
+        "channel": "wecom",
+        "to": "13947350187",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M09",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "3.5",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M10",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13927614848",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M10",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M11",
+      "step": "contract",
+      "got": {
+        "template": "N",
+        "years": "1"
+      },
+      "want": {
+        "template": "N",
+        "years": "2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M11",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13962293830",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M11",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "2500",
+        "rate": "5.0",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M12",
+      "step": "contract",
+      "got": {
+        "template": "F",
+        "years": "2"
+      },
+      "want": {
+        "template": "F",
+        "years": "3"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "notify",
+      "want": {
+        "channel": "wecom",
+        "to": "13952909838",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M12",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "14400",
+        "rate": "3.3",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M13",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "hello136@shop.example",
+        "template": "pending",
+        "lang": "en"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M13",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "9000",
+        "rate": "5.5",
+        "issues": "3"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M14",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13796533644",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M14",
+      "step": "archive",
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "45000",
+        "rate": "6.0",
+        "issues": "4"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M15",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13787592518",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M15",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M16",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "hello662@shop.example",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M16",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "50000",
+        "rate": "5.3",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M17",
+      "step": "sample",
+      "got": {
+        "skus": "SKU05,SKU08,SKU02,SKU03,SKU01,SKU06,SKU04"
+      },
+      "want": {
+        "skus": "SKU05,SKU08,SKU02,SKU01,SKU03,SKU06,SKU04"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M17",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13965062884",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M17",
+      "step": "archive",
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "18000",
+        "rate": "5.0",
+        "issues": "2"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M18",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU08,SKU01,SKU04,SKU03"
+      },
+      "want": {
+        "skus": "SKU02,SKU08,SKU01,SKU04,SKU05"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "notify",
+      "want": {
+        "channel": "wecom",
+        "to": "13968897073",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M18",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "14400",
+        "rate": "5.0",
+        "issues": "1"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M19",
+      "step": "notify",
+      "want": {
+        "channel": "sms",
+        "to": "13736153948",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M19",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "4.5",
+        "issues": "3"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M20",
+      "step": "notify",
+      "want": {
+        "channel": "email",
+        "to": "hello707@shop.example",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M20",
+      "step": "archive",
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "24000",
+        "rate": "4.8",
+        "issues": "2"
+      },
+      "kind": "missing"
+    }
+  ]
+}

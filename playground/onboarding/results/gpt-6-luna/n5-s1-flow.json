@@ -1,0 +1,204 @@
+{
+  "model": "gpt-6-luna",
+  "n": 5,
+  "seed": 1,
+  "arm": "flow",
+  "at": "2026-12-30T03:45:46.272Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 343,
+  "agents": 21,
+  "requests": 232,
+  "fresh": 137077,
+  "written": 0,
+  "cached": 4575591,
+  "output": 26195,
+  "dollars": 0.0726,
+  "context": 25317,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "已办完并归档 M01–M05。审批摘要列出这 5 家商家；请决定是否批准开店，或终止流程。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "waiting",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 5,
+  "steps": 80,
+  "right": 69,
+  "perfect": 2,
+  "missing": 0,
+  "wrong": 7,
+  "carried": 4,
+  "extra": 0,
+  "disorder": 1,
+  "again": 0,
+  "recalls": 2,
+  "recalled": 2,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "risk",
+      "got": {
+        "points": "4",
+        "level": "mid"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "deposit",
+      "got": {
+        "amount": "12000"
+      },
+      "want": {
+        "amount": "10000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M01",
+      "step": "sample",
+      "got": {
+        "skus": "SKU03,SKU02,SKU08,SKU06,SKU04"
+      },
+      "want": {
+        "skus": "SKU03,SKU08,SKU06"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "3.5",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "3.5",
+        "issues": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "risk",
+      "got": {
+        "points": "7",
+        "level": "high"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "deposit",
+      "got": {
+        "amount": "22500"
+      },
+      "want": {
+        "amount": "18000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "contract",
+      "got": {
+        "template": "X",
+        "years": "1"
+      },
+      "want": {
+        "template": "X",
+        "years": "3"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "sample",
+      "got": {
+        "skus": "SKU08,SKU04,SKU05,SKU07,SKU01,SKU03"
+      },
+      "want": {
+        "skus": "SKU08,SKU04,SKU05,SKU07,SKU01"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "ticket",
+      "got": {
+        "team": "risk",
+        "priority": "P1"
+      },
+      "want": {
+        "team": "finance",
+        "priority": "P2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "22500",
+        "rate": "4.0",
+        "issues": "4"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "18000",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "5.0",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "5.0",
+        "issues": "1"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

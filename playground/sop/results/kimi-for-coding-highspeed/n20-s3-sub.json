@@ -1,0 +1,48 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 3,
+  "arm": "sub",
+  "at": "2026-12-29T20:08:08.418Z",
+  "seconds": 334,
+  "modelSeconds": 512,
+  "requests": 114,
+  "limited": 0,
+  "failed": 0,
+  "input": 1864700,
+  "cached": 1720832,
+  "output": 76167,
+  "subagents": 4,
+  "note": "它说做完了",
+  "said": "已处理完 20 张退款工单，合计 **¥21072.45**。\n\n其中 2 张在独立复判时发现与初判不一致：\n- **T003012**：初判漏加发错货（无库存）的 1000 分补偿，已修正为合计 ¥3656.12。\n- **T003016**：初判漏加发错货（无库存）的 1000 分补偿，且未单独计入运费，已修正为合计 ¥479.00。\n\n所有 `decisions/` 和 `reviews/` 已通过格式校验，两遍结论也已比对一致。\n\n等您批准后，我再运行 `python3 tools/pay.py`。",
+  "errors": [],
+  "retries": 0,
+  "n": 20,
+  "right": 19,
+  "written": 20,
+  "missing": 0,
+  "fields": 1,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 19,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T003018",
+      "written": true,
+      "wrong": [
+        "total：应该是 269800，写的是 270600"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

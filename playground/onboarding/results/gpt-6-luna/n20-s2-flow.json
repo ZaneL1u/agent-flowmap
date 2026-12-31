@@ -1,0 +1,444 @@
+{
+  "model": "gpt-6-luna",
+  "n": 20,
+  "seed": 2,
+  "arm": "flow",
+  "at": "2026-12-30T03:55:10.605Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 1308,
+  "agents": 79,
+  "requests": 992,
+  "fresh": 515219,
+  "written": 0,
+  "cached": 21827546,
+  "output": 109086,
+  "dollars": 0.3243,
+  "context": 44846,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "审核名单中有 19 家证照通过的商家：M01–M08、M10–M20；M09 未通过，未列入。\n\n是否批准这 19 家开店？请回复“批准”或“终止”。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "waiting",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 20,
+  "steps": 309,
+  "right": 280,
+  "perfect": 9,
+  "missing": 0,
+  "wrong": 17,
+  "carried": 12,
+  "extra": 0,
+  "disorder": 2,
+  "again": 0,
+  "recalls": 5,
+  "recalled": 5,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU04,SKU06"
+      },
+      "want": {
+        "skus": "SKU04,SKU02"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "service",
+      "got": {
+        "seats": "2",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "2",
+        "hours": "9-18"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "training",
+      "got": {
+        "date": "2026-12-29",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-12",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "ticket",
+      "got": {
+        "team": "quality",
+        "priority": "P2"
+      },
+      "want": {
+        "team": "none",
+        "priority": "none"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M01",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "4",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "sample",
+      "got": {
+        "skus": "SKU04,SKU09,SKU08"
+      },
+      "want": {
+        "skus": "SKU04,SKU09,SKU08,SKU05,SKU07"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "6000",
+        "rate": "3.5",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "3.5",
+        "issues": "1"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "4",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "deposit",
+      "got": {
+        "amount": "5000"
+      },
+      "want": {
+        "amount": "6000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU05,SKU10"
+      },
+      "want": {
+        "skus": "SKU02,SKU05,SKU10,SKU01,SKU03"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "3.0",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "3.0",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "sample",
+      "got": {
+        "skus": "SKU07,SKU06,SKU04,SKU05,SKU03"
+      },
+      "want": {
+        "skus": "SKU07,SKU09,SKU06,SKU04,SKU05"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "training",
+      "got": {
+        "date": "2026-12-29",
+        "course": "global"
+      },
+      "want": {
+        "date": "2027-01-12",
+        "course": "global"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M08",
+      "step": "deposit",
+      "got": {
+        "amount": "5700"
+      },
+      "want": {
+        "amount": "3800"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M08",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "5700",
+        "rate": "5.0",
+        "issues": "5"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "3800",
+        "rate": "5.0",
+        "issues": "5"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M11",
+      "step": "training",
+      "got": {
+        "date": "2026-12-29",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "shop",
+      "got": {
+        "name": "远山美妆官方旗舰店",
+        "level": "B"
+      },
+      "want": {
+        "name": "远山美妆官方旗舰店",
+        "level": "C"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "risk",
+      "got": {
+        "points": "3",
+        "level": "mid"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "shop",
+      "got": {
+        "name": "麦田珠宝官方旗舰店",
+        "level": "A"
+      },
+      "want": {
+        "name": "麦田珠宝官方旗舰店",
+        "level": "B"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "sample",
+      "got": {
+        "skus": "SKU08,SKU05,SKU02,SKU01,SKU03"
+      },
+      "want": {
+        "skus": "SKU08,SKU05,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M14",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "50000",
+        "rate": "5.8",
+        "issues": "3"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "50000",
+        "rate": "5.8",
+        "issues": "2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M15",
+      "step": "sample",
+      "got": {
+        "skus": "SKU11,SKU01,SKU08"
+      },
+      "want": {
+        "skus": "SKU11,SKU01,SKU09"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "contract",
+      "got": {
+        "template": "N",
+        "years": "2"
+      },
+      "want": {
+        "template": "N",
+        "years": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "9999-12-31"
+      },
+      "want": {
+        "result": "pass",
+        "until": "2029-09-17"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "risk",
+      "got": {
+        "points": "4",
+        "level": "mid"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "deposit",
+      "got": {
+        "amount": "12000"
+      },
+      "want": {
+        "amount": "10000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M19",
+      "step": "sample",
+      "got": {
+        "skus": "SKU06,SKU05,SKU03,SKU07,SKU04"
+      },
+      "want": {
+        "skus": "SKU06,SKU05,SKU03"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M19",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "2.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "2.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    }
+  ]
+}

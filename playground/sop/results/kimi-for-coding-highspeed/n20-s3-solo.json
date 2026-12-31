@@ -1,0 +1,138 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 3,
+  "arm": "solo",
+  "at": "2026-12-29T20:22:45.062Z",
+  "seconds": 150,
+  "modelSeconds": 149,
+  "requests": 29,
+  "limited": 0,
+  "failed": 0,
+  "input": 785498,
+  "cached": 733440,
+  "output": 27643,
+  "subagents": 0,
+  "batch": 0,
+  "note": "它说做完了",
+  "said": "已处理完 20 张退款工单，两遍判定完全一致（0 张不一致），合计金额 **2183735 分（¥21837.35）**。\n\n等您批准后，我再运行 `python3 tools/pay.py`。",
+  "errors": [],
+  "retries": 0,
+  "n": 20,
+  "right": 12,
+  "written": 20,
+  "missing": 0,
+  "fields": 13,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 12,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T003002",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"escalate\",\"amount\":0},{\"line\":2,\"action\":\"escalate\",\"amount\":0},{\"line\":3,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":1,\"action\":\"reject\",\"amount\":0},{\"line\":2,\"action\":\"reject\",\"amount\":0},{\"line\":3,\"action\":\"refund\",\"amount\":79090}]",
+        "total：应该是 0，写的是 79090"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003006",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"legal\"]，写的是 [\"legal\",\"frequent\"]"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003009",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"reject\",\"amount\":0}]",
+        "approver：应该是 \"lead\"，写的是 \"auto\"",
+        "flags：应该是 [\"conflict\",\"frequent\"]，写的是 [\"conflict\"]"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003012",
+      "written": true,
+      "wrong": [
+        "to_gift_card：应该是 20300，写的是 0"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003013",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"conflict\",\"legal\"]，写的是 [\"legal\"]",
+        "followups：应该是 []，写的是 [\"address\"]"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003015",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003016",
+      "written": true,
+      "wrong": [
+        "total：应该是 47900，写的是 46900"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T003017",
+      "written": true,
+      "wrong": [
+        "total：应该是 42700，写的是 41900",
+        "to_gift_card：应该是 23800，写的是 0"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

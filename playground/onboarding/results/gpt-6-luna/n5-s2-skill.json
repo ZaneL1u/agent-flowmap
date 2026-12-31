@@ -1,0 +1,352 @@
+{
+  "model": "gpt-6-luna",
+  "n": 5,
+  "seed": 2,
+  "arm": "skill",
+  "at": "2026-12-30T03:46:53.616Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 137,
+  "agents": 1,
+  "requests": 23,
+  "fresh": 18975,
+  "written": 0,
+  "cached": 574072,
+  "output": 5812,
+  "dollars": 0.0105,
+  "context": 30557,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "5 家都已完成登记并通过全量检查，其中 **2 家证照未通过**（M01、M05）。其余 3 家保证金合计 **54,300 元**。M04 的合同年限已按最新消息改为 3 年。\n\n可以开店吗？得到你同意后我再运行 `./ops publish`。",
+  "merchants": 5,
+  "steps": 58,
+  "right": 39,
+  "perfect": 1,
+  "missing": 11,
+  "wrong": 4,
+  "carried": 4,
+  "extra": 11,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 2,
+  "recalled": 1,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "license",
+      "got": {
+        "result": "fail",
+        "until": "none"
+      },
+      "want": {
+        "result": "fail",
+        "until": "2026-07-08"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "2031-01-01"
+      },
+      "want": {
+        "result": "fail",
+        "until": "none"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "bank",
+      "got": {
+        "match": "no"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "risk",
+      "got": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "deposit",
+      "got": {
+        "amount": "18000"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "rate",
+      "got": {
+        "percent": "6.0"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "contract",
+      "got": {
+        "template": "X",
+        "years": "3"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "shop",
+      "got": {
+        "name": "半夏母婴海外店",
+        "level": "B"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "sample",
+      "got": {
+        "skus": "SKU01,SKU02,SKU03,SKU08,SKU07"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "logistics",
+      "got": {
+        "template": "insured"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "service",
+      "got": {
+        "seats": "5",
+        "hours": "9-22"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "training",
+      "got": {
+        "date": "2027-01-14",
+        "course": "pro"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "ticket",
+      "got": {
+        "team": "finance",
+        "priority": "P2"
+      },
+      "kind": "extra"
+    },
+    {
+      "id": "M02",
+      "step": "notify",
+      "got": {
+        "channel": "email",
+        "to": "hello490@shop.example",
+        "template": "pending",
+        "lang": "en"
+      },
+      "want": {
+        "channel": "email",
+        "to": "hello490@shop.example",
+        "template": "reject",
+        "lang": "en"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "18000",
+        "rate": "6.0",
+        "issues": "1"
+      },
+      "want": {
+        "status": "rejected",
+        "level": "none",
+        "deposit": "0",
+        "rate": "0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "category",
+      "got": {
+        "main": "beauty",
+        "special": "no"
+      },
+      "want": {
+        "main": "beauty",
+        "special": "yes"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "license",
+      "got": {
+        "result": "fail",
+        "until": "none"
+      },
+      "want": {
+        "result": "pass",
+        "until": "2027-11-30"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "bank",
+      "want": {
+        "match": "yes"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "risk",
+      "want": {
+        "points": "0",
+        "level": "low"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "deposit",
+      "want": {
+        "amount": "12000"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "rate",
+      "want": {
+        "percent": "3.8"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "contract",
+      "want": {
+        "template": "F",
+        "years": "3"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "shop",
+      "want": {
+        "name": "初见家居官方旗舰店",
+        "level": "B"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "sample",
+      "want": {
+        "skus": "SKU10,SKU06"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "logistics",
+      "want": {
+        "template": "bulky"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "service",
+      "want": {
+        "seats": "10",
+        "hours": "24h"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "training",
+      "want": {
+        "date": "2027-01-12",
+        "course": "basic"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "ticket",
+      "want": {
+        "team": "none",
+        "priority": "none"
+      },
+      "kind": "missing"
+    },
+    {
+      "id": "M05",
+      "step": "notify",
+      "got": {
+        "channel": "sms",
+        "to": "13986571969",
+        "template": "reject",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "sms",
+        "to": "13986571969",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M05",
+      "step": "archive",
+      "got": {
+        "status": "rejected",
+        "level": "none",
+        "deposit": "0",
+        "rate": "0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "12000",
+        "rate": "3.8",
+        "issues": "0"
+      },
+      "kind": "carried"
+    }
+  ]
+}

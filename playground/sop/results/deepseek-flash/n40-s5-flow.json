@@ -1,0 +1,107 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "answered": [
+    "deepseek-flash"
+  ],
+  "seed": 5,
+  "arm": "flow",
+  "at": "2026-12-29T18:00:17.642Z",
+  "seconds": 127,
+  "modelSeconds": 890,
+  "requests": 571,
+  "limited": 0,
+  "failed": 0,
+  "input": 3741767,
+  "cached": 3226240,
+  "output": 265221,
+  "subagents": 0,
+  "note": "停下来等批准",
+  "errors": [],
+  "nodes": [
+    {
+      "id": "list",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "handle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "review",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "compare",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "settle",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "summary",
+      "status": "ok",
+      "reworks": 0
+    },
+    {
+      "id": "ok",
+      "status": "waiting",
+      "reworks": 0
+    },
+    {
+      "id": "pay",
+      "status": "pending",
+      "reworks": 0
+    },
+    {
+      "id": "$check",
+      "status": "pending",
+      "reworks": 0
+    }
+  ],
+  "retries": 0,
+  "n": 40,
+  "right": 38,
+  "written": 40,
+  "missing": 0,
+  "fields": 2,
+  "fake": 0,
+  "reviewed": 40,
+  "reviewRight": 39,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T005008",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":24877},{\"line\":4,\"action\":\"replace\",\"amount\":1000}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":23877},{\"line\":4,\"action\":\"replace\",\"amount\":1000}]",
+        "total：应该是 26877，写的是 25877"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T005026",
+      "written": true,
+      "wrong": [],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": true,
+      "open": false
+    }
+  ]
+}

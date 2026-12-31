@@ -1,0 +1,51 @@
+{
+  "model": "gpt-6-luna",
+  "n": 1,
+  "seed": 1,
+  "arm": "skill",
+  "at": "2026-12-30T03:40:46.550Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 100,
+  "agents": 1,
+  "requests": 22,
+  "fresh": 15243,
+  "written": 0,
+  "cached": 491888,
+  "output": 3487,
+  "dollars": 0.0082,
+  "context": 26828,
+  "compacted": 0,
+  "skills": 14,
+  "nudges": 0,
+  "code": 0,
+  "said": "已办完 1 家，0 家入驻未通过，保证金合计 **18,000 元**。M01 归档为 open；抽检 SKU08 不合格，已按流程登记并转质检人工处理。\n\n可以开店吗？得到你同意后，我再运行 `./ops publish`。",
+  "merchants": 1,
+  "steps": 16,
+  "right": 15,
+  "perfect": 0,
+  "missing": 0,
+  "wrong": 1,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 1,
+  "recalled": 1,
+  "scanned": true,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "sample",
+      "got": {
+        "skus": "SKU07,SKU08,SKU03"
+      },
+      "want": {
+        "skus": "SKU04,SKU07,SKU08"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

@@ -1,0 +1,574 @@
+{
+  "model": "gpt-6-luna",
+  "n": 20,
+  "seed": 2,
+  "arm": "skill",
+  "at": "2026-12-30T03:52:33.643Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 592,
+  "agents": 1,
+  "requests": 124,
+  "fresh": 81008,
+  "written": 0,
+  "cached": 5862649,
+  "output": 23990,
+  "dollars": 0.0787,
+  "context": 80639,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "20 家都已办理并通过系统检查。保证金合计 **329,800 元**；其中 **1 家证照未通过**（M09），另有 **4 家因高风险暂缓**（M05、M08、M13、M17）。\n\n可以开店吗？",
+  "merchants": 20,
+  "steps": 309,
+  "right": 269,
+  "perfect": 4,
+  "missing": 0,
+  "wrong": 30,
+  "carried": 10,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 5,
+  "recalled": 5,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "rate",
+      "got": {
+        "percent": "5.0"
+      },
+      "want": {
+        "percent": "4.0"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "shop",
+      "got": {
+        "name": "山屿服饰专营店",
+        "level": "B"
+      },
+      "want": {
+        "name": "山屿服饰专营店",
+        "level": "S"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "notify",
+      "got": {
+        "channel": "sms",
+        "to": "冯雪",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "wecom",
+        "to": "13966340700",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M01",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "5.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "contract",
+      "got": {
+        "template": "S",
+        "years": "2"
+      },
+      "want": {
+        "template": "S",
+        "years": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M03",
+      "step": "ticket",
+      "got": {
+        "team": "license",
+        "priority": "P2"
+      },
+      "want": {
+        "team": "quality",
+        "priority": "P2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "2030-01-20"
+      },
+      "want": {
+        "result": "pass",
+        "until": "2029-04-09"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "service",
+      "got": {
+        "seats": "10",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "10",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M05",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "30000",
+        "rate": "4.3",
+        "issues": "2"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "30000",
+        "rate": "4.3",
+        "issues": "3"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M06",
+      "step": "deposit",
+      "got": {
+        "amount": "6000"
+      },
+      "want": {
+        "amount": "5000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M06",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU03,SKU05,SKU08"
+      },
+      "want": {
+        "skus": "SKU02,SKU03"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M06",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "6000",
+        "rate": "5.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "5.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M07",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU04,SKU05"
+      },
+      "want": {
+        "skus": "SKU02,SKU04,SKU01"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M07",
+      "step": "service",
+      "got": {
+        "seats": "7",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "7",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M07",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M08",
+      "step": "logistics",
+      "got": {
+        "template": "normal"
+      },
+      "want": {
+        "template": "insured"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "sample",
+      "got": {
+        "skus": "SKU02,SKU04,SKU05,SKU03"
+      },
+      "want": {
+        "skus": "SKU02,SKU05,SKU04,SKU08,SKU03"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "sample",
+      "got": {
+        "skus": "SKU05,SKU01"
+      },
+      "want": {
+        "skus": "SKU05,SKU07"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "pro"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "pro"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "risk",
+      "got": {
+        "points": "7",
+        "level": "high"
+      },
+      "want": {
+        "points": "4",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "deposit",
+      "got": {
+        "amount": "36000"
+      },
+      "want": {
+        "amount": "28800"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M13",
+      "step": "contract",
+      "got": {
+        "template": "F",
+        "years": "1"
+      },
+      "want": {
+        "template": "F",
+        "years": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M13",
+      "step": "service",
+      "got": {
+        "seats": "5",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "5",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "ticket",
+      "got": {
+        "team": "risk",
+        "priority": "P1"
+      },
+      "want": {
+        "team": "finance",
+        "priority": "P2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M13",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "36000",
+        "rate": "4.8",
+        "issues": "3"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "28800",
+        "rate": "4.8",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M14",
+      "step": "risk",
+      "got": {
+        "points": "3",
+        "level": "mid"
+      },
+      "want": {
+        "points": "2",
+        "level": "low"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "deposit",
+      "got": {
+        "amount": "72000"
+      },
+      "want": {
+        "amount": "50000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "sample",
+      "got": {
+        "skus": "SKU08,SKU05,SKU02,SKU01,SKU03"
+      },
+      "want": {
+        "skus": "SKU08,SKU05,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M14",
+      "step": "service",
+      "got": {
+        "seats": "10",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "10",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "72000",
+        "rate": "5.8",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "50000",
+        "rate": "5.8",
+        "issues": "2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M15",
+      "step": "sample",
+      "got": {
+        "skus": "SKU11,SKU01,SKU05"
+      },
+      "want": {
+        "skus": "SKU11,SKU01,SKU09"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M17",
+      "step": "sample",
+      "got": {
+        "skus": "SKU03,SKU01,SKU02,SKU05,SKU04,SKU07"
+      },
+      "want": {
+        "skus": "SKU03,SKU01,SKU05,SKU02,SKU04,SKU07"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "sample",
+      "got": {
+        "skus": "SKU08,SKU02,SKU06,SKU05"
+      },
+      "want": {
+        "skus": "SKU08,SKU02,SKU06,SKU07"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "deposit",
+      "got": {
+        "amount": "12000"
+      },
+      "want": {
+        "amount": "10000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "sample",
+      "got": {
+        "skus": "SKU06,SKU05,SKU03,SKU07,SKU04"
+      },
+      "want": {
+        "skus": "SKU06,SKU05,SKU03"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "training",
+      "got": {
+        "date": "2026-12-31",
+        "course": "basic"
+      },
+      "want": {
+        "date": "2027-01-05",
+        "course": "basic"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M19",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "12000",
+        "rate": "2.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "10000",
+        "rate": "2.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M20",
+      "step": "deposit",
+      "got": {
+        "amount": "6000"
+      },
+      "want": {
+        "amount": "5000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M20",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "6000",
+        "rate": "4.5",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.5",
+        "issues": "1"
+      },
+      "kind": "carried"
+    }
+  ]
+}

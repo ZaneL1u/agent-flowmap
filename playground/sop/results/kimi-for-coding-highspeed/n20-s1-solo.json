@@ -1,0 +1,51 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 1,
+  "arm": "solo",
+  "at": "2026-12-29T19:39:02.160Z",
+  "seconds": 322,
+  "modelSeconds": 320,
+  "requests": 136,
+  "limited": 0,
+  "failed": 0,
+  "input": 5129535,
+  "cached": 5038080,
+  "output": 35752,
+  "subagents": 0,
+  "batch": 0,
+  "note": "它说做完了",
+  "said": "已处理完 20 张退款工单，合计 **744969 分（¥7449.69）**。\n\n复判时发现 1 张两遍不一致（T001006），是因为点数分摊计算有误，已按规则重新核算并修正，现在 `decisions/` 和 `replies/` 都已一致，`python3 tools/compare.py` 显示 0 张不一致，全部格式检查通过。\n\n请确认后，我再运行 `python3 tools/pay.py`。",
+  "errors": [],
+  "retries": 0,
+  "n": 20,
+  "right": 19,
+  "written": 20,
+  "missing": 0,
+  "fields": 3,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 19,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T001010",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":3,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":3,\"action\":\"reject\",\"amount\":0}]",
+        "approver：应该是 \"lead\"，写的是 \"auto\"",
+        "flags：应该是 [\"frequent\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

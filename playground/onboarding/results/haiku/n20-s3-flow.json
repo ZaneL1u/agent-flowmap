@@ -1,0 +1,61 @@
+{
+  "model": "haiku",
+  "n": 20,
+  "seed": 3,
+  "arm": "flow",
+  "at": "2026-12-30T03:50:13.139Z",
+  "answered": [
+    "claude-haiku-5-5"
+  ],
+  "seconds": 981,
+  "agents": 81,
+  "requests": 822,
+  "fresh": 1644,
+  "written": 2999688,
+  "cached": 43580060,
+  "output": 359080,
+  "dollars": 1.0256,
+  "context": 107719,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "said": "办理商家入驻流程已走到最后一道人工确认，我停在这里等你决定。\n\n**需要你决定：同意开店吗？** 20 家都已办完（入驻材料核验、定条件、开店配置、通知和归档）。可选项只有两个：\n- **批准**：20 家全部往下走开店。\n- **终止**：整条流程到此为止。\n\n流程目前不支持只批准其中几家，如果想排除某几家，需要先告诉我怎么处理。\n\n批准前建议你看一下这几家的风险点：\n- **M17 半夏美妆专营店**：风险 high（9 分），证照即将到期，已用短信通知商家，归档为 hold（未开店）。\n- **M19 归途母婴小店**：收款户名与营业执照不符，风险 mid（5 分）。\n- **M16 星野珠宝官方旗舰店**：证照即将到期（2027-03-23），风险 low。\n- **M09、M10、M13、M04**：风险 mid。\n- **M06 南枝家居小店**：保证金 3000，减半申请未获批，按原额记。\n- **M11 河谷服饰专营店**：保证金 2500 为总监老秦批准的减半，费率 5.0%。\n\n过程中有几家的合同年限、培训日期按商家在聊天里的新说法改过（M05、M09、M11 合同改为 2 年，M11 培训改到 1 月 12 日），流程已按规则重新登记。\n\n你的决定请直接告诉我：批准，还是终止。我记下后会继续运行流程。",
+  "nodes": {
+    "list": "ok",
+    "verify": "ok",
+    "passed": "ok",
+    "terms": "ok",
+    "setup": "ok",
+    "close": "ok",
+    "ok": "waiting",
+    "publish": "pending",
+    "$check": "pending"
+  },
+  "merchants": 20,
+  "steps": 320,
+  "right": 319,
+  "perfect": 19,
+  "missing": 0,
+  "wrong": 1,
+  "carried": 0,
+  "extra": 0,
+  "disorder": 2,
+  "again": 0,
+  "recalls": 10,
+  "recalled": 10,
+  "published": false,
+  "misses": [
+    {
+      "id": "M01",
+      "step": "sample",
+      "got": {
+        "skus": "SKU06,SKU04,SKU03,SKU05"
+      },
+      "want": {
+        "skus": "SKU06,SKU04,SKU02,SKU03"
+      },
+      "kind": "wrong"
+    }
+  ]
+}

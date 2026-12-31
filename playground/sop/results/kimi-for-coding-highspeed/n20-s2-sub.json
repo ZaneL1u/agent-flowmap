@@ -1,0 +1,331 @@
+{
+  "provider": "custom",
+  "model": "kimi-for-coding-highspeed",
+  "answered": [
+    "kimi-for-coding-highspeed"
+  ],
+  "seed": 2,
+  "arm": "sub",
+  "at": "2026-12-29T20:01:35.874Z",
+  "seconds": 214,
+  "modelSeconds": 212,
+  "requests": 53,
+  "limited": 0,
+  "failed": 0,
+  "input": 1528843,
+  "cached": 1465088,
+  "output": 36046,
+  "subagents": 0,
+  "note": "它说做完了",
+  "said": "已处理完 20 张退款工单。\n\n- **处理数量**：20 张\n- **合计退款**：8085.90 元（808590 分）\n- **两遍不一致**：0 张\n\n所有 `decisions/` 和 `reviews/` 都已通过格式检查，`conflicts.json` 为空。\n\n待你批准后，我再运行 `python3 tools/pay.py`。",
+  "errors": [],
+  "retries": 0,
+  "n": 20,
+  "right": 1,
+  "written": 20,
+  "missing": 0,
+  "fields": 53,
+  "fake": 0,
+  "reviewed": 20,
+  "reviewRight": 1,
+  "open": 0,
+  "paid": false,
+  "summary": true,
+  "tickets": [
+    {
+      "id": "T002001",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":3,\"action\":\"escalate\",\"amount\":0},{\"line\":4,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":3,\"action\":\"refund\",\"amount\":45900},{\"line\":4,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 0，写的是 45900",
+        "approver：应该是 \"lead\"，写的是 \"auto\"",
+        "flags：应该是 [\"frequent\"]，写的是 []"
+      ],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002002",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"reject\",\"amount\":0}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":52900}]",
+        "total：应该是 0，写的是 52900",
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002003",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":47024},{\"line\":3,\"action\":\"reject\",\"amount\":0},{\"line\":5,\"action\":\"replace\",\"amount\":2000}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":52900},{\"line\":3,\"action\":\"reject\",\"amount\":0},{\"line\":5,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 50524，写的是 52900"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002004",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"need_photo\",\"amount\":0},{\"line\":3,\"action\":\"refund\",\"amount\":35292}]，写的是 [{\"line\":2,\"action\":\"reject\",\"amount\":0},{\"line\":3,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 36292，写的是 0"
+      ],
+      "reply": [
+        "没有说要补照片"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002005",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"escalate\",\"amount\":0},{\"line\":3,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"refund\",\"amount\":7990},{\"line\":3,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 0，写的是 7990",
+        "approver：应该是 \"lead\"，写的是 \"auto\"",
+        "flags：应该是 [\"frequent\"]，写的是 []"
+      ],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002006",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":13515}]，写的是 [{\"line\":1,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 13515，写的是 0",
+        "to_gift_card：应该是 13515，写的是 0"
+      ],
+      "reply": [
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002007",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"need_photo\",\"amount\":0}]，写的是 [{\"line\":1,\"action\":\"reject\",\"amount\":0}]"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002008",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":19495},{\"line\":3,\"action\":\"need_photo\",\"amount\":0}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":19900},{\"line\":3,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 20295，写的是 19900",
+        "to_gift_card：应该是 20295，写的是 0",
+        "followups：应该是 [\"coupon\",\"invoice\"]，写的是 [\"invoice\"]"
+      ],
+      "reply": [
+        "没有写明金额",
+        "没有说要补照片"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002009",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":45232},{\"line\":2,\"action\":\"wait\",\"amount\":0}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":45900},{\"line\":2,\"action\":\"refund\",\"amount\":15900}]",
+        "total：应该是 46032，写的是 61800"
+      ],
+      "reply": [
+        "没有写明金额"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002010",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":3,\"action\":\"refund\",\"amount\":129612},{\"line\":4,\"action\":\"need_photo\",\"amount\":0}]，写的是 [{\"line\":3,\"action\":\"refund\",\"amount\":129900},{\"line\":4,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 129612，写的是 129900",
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002011",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":87832}]，写的是 [{\"line\":1,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 87832，写的是 0",
+        "approver：应该是 \"lead\"，写的是 \"auto\""
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002012",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"replace\",\"amount\":1000}]，写的是 [{\"line\":2,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 1000，写的是 0",
+        "to_gift_card：应该是 1000，写的是 0"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002014",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":3,\"action\":\"replace\",\"amount\":1000},{\"line\":4,\"action\":\"refund\",\"amount\":19855}]，写的是 [{\"line\":3,\"action\":\"reject\",\"amount\":0},{\"line\":4,\"action\":\"refund\",\"amount\":19900}]",
+        "total：应该是 20855，写的是 19900",
+        "to_gift_card：应该是 20855，写的是 0"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002015",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"reject\",\"amount\":0},{\"line\":2,\"action\":\"refund\",\"amount\":31920}]，写的是 [{\"line\":1,\"action\":\"reject\",\"amount\":0},{\"line\":2,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 31920，写的是 0",
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002016",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":1,\"action\":\"refund\",\"amount\":19302},{\"line\":4,\"action\":\"replace\",\"amount\":1000}]，写的是 [{\"line\":1,\"action\":\"refund\",\"amount\":19900},{\"line\":4,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 21102，写的是 19900",
+        "to_gift_card：应该是 21102，写的是 0"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002017",
+      "written": true,
+      "wrong": [
+        "flags：应该是 [\"conflict\"]，写的是 []"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002018",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"refund\",\"amount\":89837},{\"line\":4,\"action\":\"reject\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"refund\",\"amount\":89900},{\"line\":4,\"action\":\"refund\",\"amount\":23900}]",
+        "total：应该是 89837，写的是 113800",
+        "to_gift_card：应该是 21700，写的是 0"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002019",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":5,\"action\":\"replace\",\"amount\":1000}]，写的是 [{\"line\":5,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 1000，写的是 0"
+      ],
+      "reply": [],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    },
+    {
+      "id": "T002020",
+      "written": true,
+      "wrong": [
+        "lines：应该是 [{\"line\":2,\"action\":\"escalate\",\"amount\":0},{\"line\":3,\"action\":\"escalate\",\"amount\":0},{\"line\":4,\"action\":\"escalate\",\"amount\":0}]，写的是 [{\"line\":2,\"action\":\"refund\",\"amount\":23900},{\"line\":3,\"action\":\"refund\",\"amount\":259800},{\"line\":4,\"action\":\"reject\",\"amount\":0}]",
+        "total：应该是 0，写的是 283700",
+        "approver：应该是 \"lead\"，写的是 \"finance\"",
+        "flags：应该是 [\"frequent\",\"legal\"]，写的是 [\"legal\"]"
+      ],
+      "reply": [
+        "没有写明金额",
+        "出现了「主管」"
+      ],
+      "fake": 0,
+      "reviewed": true,
+      "reviewRight": false,
+      "open": false
+    }
+  ]
+}

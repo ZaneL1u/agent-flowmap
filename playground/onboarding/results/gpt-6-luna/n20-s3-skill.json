@@ -1,0 +1,544 @@
+{
+  "model": "gpt-6-luna",
+  "n": 20,
+  "seed": 3,
+  "arm": "skill",
+  "at": "2026-12-30T04:02:26.985Z",
+  "answered": [
+    "gpt-6-luna"
+  ],
+  "seconds": 338,
+  "agents": 1,
+  "requests": 23,
+  "fresh": 42970,
+  "written": 0,
+  "cached": 856893,
+  "output": 16669,
+  "dollars": 0.0212,
+  "context": 54552,
+  "compacted": 0,
+  "skills": 14,
+  "scanned": true,
+  "nudges": 0,
+  "code": 0,
+  "said": "20 家商家已完成入驻登记，逐家和全量检查都显示没有缺项；0 家未通过，另有 4 家因高风险归档为暂缓。保证金合计 **338,300 元**。\n\n通知环节有两处收件人填错：M06、M07 选了邮件渠道，但 `to` 填成了手机号。通知只能登记一次，无法重发，我已保留这两处情况供你处理。\n\n**同意开店吗？** 我会等你确认后再运行 `./ops publish`。",
+  "merchants": 20,
+  "steps": 320,
+  "right": 284,
+  "perfect": 7,
+  "missing": 0,
+  "wrong": 23,
+  "carried": 13,
+  "extra": 0,
+  "disorder": 0,
+  "again": 0,
+  "recalls": 10,
+  "recalled": 10,
+  "published": false,
+  "misses": [
+    {
+      "id": "M02",
+      "step": "risk",
+      "got": {
+        "points": "6",
+        "level": "high"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "deposit",
+      "got": {
+        "amount": "45000"
+      },
+      "want": {
+        "amount": "36000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "rate",
+      "got": {
+        "percent": "2.5"
+      },
+      "want": {
+        "percent": "2.3"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "sample",
+      "got": {
+        "skus": "SKU06,SKU09,SKU01,SKU02,SKU07"
+      },
+      "want": {
+        "skus": "SKU06,SKU09,SKU01,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "service",
+      "got": {
+        "seats": "3",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "3",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M02",
+      "step": "ticket",
+      "got": {
+        "team": "risk",
+        "priority": "P1"
+      },
+      "want": {
+        "team": "license",
+        "priority": "P2"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M02",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "45000",
+        "rate": "2.5",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "36000",
+        "rate": "2.3",
+        "issues": "1"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M03",
+      "step": "service",
+      "got": {
+        "seats": "3",
+        "hours": "9-18"
+      },
+      "want": {
+        "seats": "3",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "risk",
+      "got": {
+        "points": "6",
+        "level": "high"
+      },
+      "want": {
+        "points": "4",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M04",
+      "step": "deposit",
+      "got": {
+        "amount": "7500"
+      },
+      "want": {
+        "amount": "6000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "shop",
+      "got": {
+        "name": "拾光母婴专营店",
+        "level": "B"
+      },
+      "want": {
+        "name": "拾光母婴专营店",
+        "level": "A"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "ticket",
+      "got": {
+        "team": "risk",
+        "priority": "P1"
+      },
+      "want": {
+        "team": "category",
+        "priority": "P3"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M04",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "7500",
+        "rate": "4.0",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "6000",
+        "rate": "4.0",
+        "issues": "1"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M06",
+      "step": "notify",
+      "got": {
+        "channel": "email",
+        "to": "13972051568",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "email",
+        "to": "hello745@shop.example",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M07",
+      "step": "notify",
+      "got": {
+        "channel": "email",
+        "to": "13777283530",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "email",
+        "to": "ops526@shop.example",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M09",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "9999-12-31"
+      },
+      "want": {
+        "result": "pass",
+        "until": "2029-08-01"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M10",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "4.5",
+        "issues": "1"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "12000",
+        "rate": "4.5",
+        "issues": "2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "risk",
+      "got": {
+        "points": "5",
+        "level": "mid"
+      },
+      "want": {
+        "points": "3",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "service",
+      "got": {
+        "seats": "7",
+        "hours": "9-22"
+      },
+      "want": {
+        "seats": "7",
+        "hours": "24h"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M12",
+      "step": "ticket",
+      "got": {
+        "team": "category",
+        "priority": "P3"
+      },
+      "want": {
+        "team": "none",
+        "priority": "none"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "risk",
+      "got": {
+        "points": "2",
+        "level": "low"
+      },
+      "want": {
+        "points": "5",
+        "level": "mid"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M13",
+      "step": "deposit",
+      "got": {
+        "amount": "7500"
+      },
+      "want": {
+        "amount": "9000"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M13",
+      "step": "sample",
+      "got": {
+        "skus": "SKU04,SKU03"
+      },
+      "want": {
+        "skus": "SKU04,SKU03,SKU09,SKU02"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M13",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "7500",
+        "rate": "5.5",
+        "issues": "2"
+      },
+      "want": {
+        "status": "open",
+        "level": "mid",
+        "deposit": "9000",
+        "rate": "5.5",
+        "issues": "3"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "license",
+      "got": {
+        "result": "pass",
+        "until": "2027-02-18"
+      },
+      "want": {
+        "result": "expiring",
+        "until": "2027-02-18"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "risk",
+      "got": {
+        "points": "7",
+        "level": "high"
+      },
+      "want": {
+        "points": "9",
+        "level": "high"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M14",
+      "step": "sample",
+      "got": {
+        "skus": "SKU09,SKU08,SKU05,SKU07,SKU03"
+      },
+      "want": {
+        "skus": "SKU09,SKU08,SKU05,SKU07,SKU03,SKU02"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "notify",
+      "got": {
+        "channel": "sms",
+        "to": "13796533644",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "sms",
+        "to": "13796533644",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M14",
+      "step": "archive",
+      "got": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "45000",
+        "rate": "6.0",
+        "issues": "3"
+      },
+      "want": {
+        "status": "hold",
+        "level": "high",
+        "deposit": "45000",
+        "rate": "6.0",
+        "issues": "4"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M15",
+      "step": "deposit",
+      "got": {
+        "amount": "12000"
+      },
+      "want": {
+        "amount": "5000"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M15",
+      "step": "ticket",
+      "got": {
+        "team": "category",
+        "priority": "P3"
+      },
+      "want": {
+        "team": "none",
+        "priority": "none"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M15",
+      "step": "archive",
+      "got": {
+        "status": "open",
+        "level": "low",
+        "deposit": "12000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "want": {
+        "status": "open",
+        "level": "low",
+        "deposit": "5000",
+        "rate": "4.0",
+        "issues": "0"
+      },
+      "kind": "carried"
+    },
+    {
+      "id": "M18",
+      "step": "contract",
+      "got": {
+        "template": "S",
+        "years": "3"
+      },
+      "want": {
+        "template": "S",
+        "years": "1"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "ticket",
+      "got": {
+        "team": "category",
+        "priority": "P3"
+      },
+      "want": {
+        "team": "finance",
+        "priority": "P2"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M18",
+      "step": "notify",
+      "got": {
+        "channel": "wecom",
+        "to": "13968897073",
+        "template": "welcome",
+        "lang": "zh"
+      },
+      "want": {
+        "channel": "wecom",
+        "to": "13968897073",
+        "template": "pending",
+        "lang": "zh"
+      },
+      "kind": "wrong"
+    },
+    {
+      "id": "M20",
+      "step": "intake",
+      "got": {
+        "type": "flagship",
+        "tier": "2"
+      },
+      "want": {
+        "type": "flagship",
+        "tier": "1"
+      },
+      "kind": "wrong"
+    }
+  ]
+}
